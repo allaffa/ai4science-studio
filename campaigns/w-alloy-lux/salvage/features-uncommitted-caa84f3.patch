@@ -1,0 +1,703 @@
+diff --git a/.claude/commands/run-campaign.md b/.claude/commands/run-campaign.md
+index 8f0c845..abf7996 100644
+--- a/.claude/commands/run-campaign.md
++++ b/.claude/commands/run-campaign.md
+@@ -1,7 +1,8 @@
+ # Run a Studio campaign declaration on its site (generic)
+ 
+ Walk the user through a layered campaign (`campaigns/<name>/campaign.yaml` + `sites/<site>.yaml`): pin check, preflight,
+-dry run, and (only with explicit approval) submission. Research/engineering use only. Default posture: read, check, dry-run.
++and stage execution. Research/engineering use only. Default posture: read, check, dry-run; W-alloy active_learning is an
++exception and auto-submits its temperature array when `resources.dft.enabled` is true.
+ Design: `docs/campaign-layering.md`.
+ 
+ ## Step 0 - Read the declaration
+@@ -15,6 +16,12 @@ For E3-QE also read `material_science/models/matsim-agents/recipes/e3-qe-lux/TAK
+ Check the environment first; ask only about unset items: `ACCOUNT` (default `csc709`; `ven136` also allowed; per-job, from the site allowlist),
+ `MATSIM_AGENTS_REPO` (checkout), the LLM binding (`MATSIM_LLM_BINDING`, with its endpoint env for `custom`), the campaign `inputs` (e.g. `MATSIM_PSEUDO_DIR`, default the csc709 proj-shared pslibrary copy), `MATSIM_SIF` (or `MATSIM_SITE_ROOT`), and
+ the LLM key (`MATSIM_VLLM_API_KEY` or `MATSIM_VLLM_KEY_FILE`). Never ask for or print a key value.
++For W-alloy `active_learning`, also provide `AL_CONFIG` (reviewed AL YAML) and `AL_TOTAL_DFT_BUDGET`; the campaign defaults
++the literature sweep to 1,000-2,000 degrees Celsius, converted to Kelvin, with 20 evenly spaced temperatures.
++W-alloy `kmc` uses the campaign's `kinetics.kmc` hierarchy: independent seeded replicas by temperature, bounded by
++`max_concurrent_replicas`, then a deterministic monitor reduction. The monitor never changes KMC rates, trajectories, or stopping criteria.
++For W-alloy `active_learning`, also provide `AL_CONFIG` (reviewed AL YAML) and `AL_TOTAL_DFT_BUDGET`; the stage splits the
++total budget across 20 temperatures spanning 1,000-2,000 degrees Celsius, converted to Kelvin.
+ 
+ ## Step 2 - Pin and preflight (no compute)
+ 
+@@ -64,11 +71,11 @@ For each stage in declared order, run `tools/hpc/campaign_launch.sh ... --stage
+ Stages with `uses: [mlip]` need GPUs on the driver node with the MIOpen cache on node-local `/tmp` (site env does this).
+ Stop at the first blocked stage whose `required_for_next` matters.
+ 
+-## Step 4 - Approval gate (stop and ask)
++## Step 4 - Approval gate
+ 
+-No `--submit`, `sbatch`, `salloc` or engine dispatch (`--approve-compute`, `dispatch=True`) without an explicit "yes" in
+-this conversation, naming the stage, account, nodes and walltime. Stages with `needs_approval: true` need a fresh yes.
+-Changing `dft.enabled`, pool sizes, the pin or any physics value is a decision for the user (physics lives in the engine).
++The launcher runs DFT stages when the scientific campaign sets `resources.dft.enabled: true` and skips them when it is
++false. Do not ask for a separate per-stage DFT approval. Keep `needs_approval: true` gates for non-DFT stages. Changing
++`dft.enabled`, pool sizes, the pin or any physics value is a decision for the user (physics lives in the engine).
+ 
+ ## Step 5 - Report
+ 
+diff --git a/campaigns/w-alloy-lux/campaign.yaml b/campaigns/w-alloy-lux/campaign.yaml
+index 1196d4c..7762467 100644
+--- a/campaigns/w-alloy-lux/campaign.yaml
++++ b/campaigns/w-alloy-lux/campaign.yaml
+@@ -11,7 +11,7 @@ description: >
+   campaign calculation, not conditional on a test run (engine #143-#145). k-points are fixed by cell
+   size: 54-atom (9.48 A) 6x6x6, n*L 56.9 A; 1,024-atom (25.28 A) 3x3x3, n*L 75.8 A. DFT
+   stages are ENABLED (resources.dft.enabled: true, user decision 2026-12-04; re-enabled after
+-  a pause earlier that day for the QE GPU build work). Submissions need approval. The 100K-agent orchestration is a north
++  a pause earlier that day for the QE GPU build work). The launcher runs DFT stages when this flag is true and skips them when it is false; no separate per-stage approval is requested. The 100K-agent orchestration is a north
+   star, not a current requirement.
+   Status 2026-12-03 (details: recipes/w-alloy-lux/README.md): offline checks passed
+   on engine main 501f117 (18 prepared entries: 15 SCF + 3 NEB, none blocked).
+@@ -50,9 +50,13 @@ site: lux
+ # Role/stage -> named site binding (sites/lux.yaml). The engine at the pinned
+ # commit takes ONE endpoint per process from env (the default binding); the
+ # others are rendered as named external servers in the engine `llm` resource
+-# pool. These stages are non-LLM today, so only `default` is exported.
++# pool. Every instantiated W-alloy HPO agent uses muse-spark.
+ llm:
+   default: muse-spark
++  roles:
++    hpo: muse-spark
++  stages:
++    hpo: muse-spark
+ 
+ resources:
+   dft:
+@@ -89,7 +93,64 @@ inputs:
+   MATSIM_VLLM_API_KEY:
+     type: string
+     required: false
+-    description: Bearer key for the hosted LLM proxy (or set MATSIM_VLLM_KEY_FILE). Only its length is ever printed. No W-alloy stage uses an LLM today.
++    description: Bearer key for the hosted LLM proxy (or set MATSIM_VLLM_KEY_FILE). Only its length is ever printed. HPO agent replicas use the campaign's muse-spark binding.
++  AL_CONFIG:
++    type: path
++    required: true
++    description: Reviewed W-alloy active-learning YAML template used to create isolated temperature configs.
++  AL_TOTAL_DFT_BUDGET:
++    type: string
++    required: true
++    description: Total DFT-label cap divided evenly across all temperature runs.
++  HPO_REFERENCE_MANIFEST:
++    type: path
++    required: true
++    description: DFT-labelled W-Ta-Cr-V-Hf-Mo elemental reference manifest used identically by every HPO trial.
++  MATSIM_HYDRAGNN_LOGDIR:
++    type: path
++    required: true
++    description: Frozen branch-7 foundation-model directory used as the common initialization for every HPO trial.
++
++active_learning:
++  temperature_sweep:
++    minimum_C: 1000
++    maximum_C: 2000
++    replicas: 20
++  parallelism:
++    temperature_replicas: 2
++    dft_replicas_per_temperature: 3
++  hpo:
++    agent_replicas: 4
++    trials_per_agent: 2
++    max_concurrent_trials: 4
++    optimize: [learning_rate, batch_size]
++    bounds:
++      learning_rate: [0.00001, 0.01]
++      batch_size: [4, 16]
++    training:
++      max_epochs: 160
++      plateau_factor: 0.5
++      plateau_patience: 4
++      learning_rate_scheduler: reduce_on_validation_plateau
++      early_stopping:
++        monitor: validation_loss
++        patience: 12
++        min_delta: 0.0001
++    selection_metric: validation_loss
++    promotion: single_best_trial_after_all_complete
++
++kinetics:
++  kmc:
++    temperatures_K: [600, 900, 1200, 1500]
++    replicas_per_temperature: 4
++    trajectories_per_replica: 200
++    max_concurrent_replicas: 8
++    seed_base: 73000
++    horizon_s: 0.001
++    max_events: 100000
++    monitor:
++      metrics: [n_absorbed, censored_fraction, mean_events, mean_first_passage_s]
++      llm_control: false
+ 
+ stages:
+   - id: stage_pseudopotentials
+@@ -150,12 +211,11 @@ stages:
+   - id: dft_1024_scf
+     kind: task
+     ref: "matsim-agents:w-alloy-lux-dft-1024"
+-    description: "Guide step 5: full 1,024-atom SCF. Needs explicit node-hour approval."
++    description: "Guide step 5: full 1,024-atom SCF. Runs automatically when resources.dft.enabled is true."
+     required_for_next: [defect_migration]
+     requires_flag: resources.dft.enabled
+     uses: [dft]   # QE pw.x on GPUs through the dft pool
+     compute: true
+-    needs_approval: true
+     script: campaigns/w-alloy-lux/deployments-lux/launchers/submit-qe-1024-lux.sh
+     mode: wrapper
+   - id: defect_migration
+@@ -167,18 +227,27 @@ stages:
+     script: campaigns/w-alloy-lux/stages/defect_migration.sh   # prepare+validate only; QE dispatch stays manual
+     uses: [dft]   # relaxed endpoints and NEB are QE (neb.x/pw.x); no MLIP in the guide path
+     compute: true
+-    needs_approval: true
+   - id: active_learning
+     kind: task
+     ref: "matsim-agents:w-alloy-lux-active-learning"
+-    description: "Guide step 8: active learning (live execution, no dry-run gate in the engine). MLIP MD on the driver node plus DFT labels. Generate al.yaml with `active-learning init-campaign`."
+-    required_for_next: []
++    description: "Active learning hierarchy: 20 isolated temperature replicas span 1,000-2,000 C (converted to K); 2 temperatures run concurrently, each with 3 concurrent DFT-label replicas. The total DFT budget is split across temperatures, and labels are collected before HPO."
++    required_for_next: [hpo]
+     requires_flag: resources.dft.enabled
+-    script: campaigns/w-alloy-lux/stages/active_learning.sh   # prepare+validate only; the live AL loop stays manual
+-    uses: [mlip, dft, llm, train]   # MLIP MD (pool mlip), QE labels (pool dft), fine-tune (pool training, only when the engine al.yaml sets trainer.enabled)
++    script: campaigns/w-alloy-lux/stages/active_learning.sh
++    uses: [mlip, dft]
+     mlip_backend: hydragnn          # init-campaign --mlip-config examples/mlip/hydragnn-gfm.yaml (stages/active_learning.sh)
+     compute: true
+-    needs_approval: true
++    mode: wrapper
++  - id: hpo
++    kind: task
++    ref: "matsim-agents:w-alloy-lux-hpo"
++    description: "After AL label collection, four LLM HPO agents independently propose two bounded fine-tune trials each. Up to four trials run concurrently; each gets an isolated model/log directory and the same frozen train/validation data. A single reducer selects the lowest validation-loss trial after all finish; it alone may hand off that model for qualification."
++    required_for_next: [mlip_qualification]
++    script: campaigns/w-alloy-lux/stages/hpo.sh
++    uses: [llm, train]
++    mlip_backend: hydragnn
++    compute: true
++    mode: wrapper
+   - id: finetune
+     kind: task
+     ref: "matsim-agents:w-alloy-lux-finetune"
+@@ -240,7 +309,6 @@ stages:
+     script: campaigns/w-alloy-lux/stages/dft_validation.sh
+     uses: [dft]
+     compute: true
+-    needs_approval: true
+   - id: host_properties
+     kind: task
+     ref: "matsim-agents:w-alloy-lux-host-properties"
+@@ -306,12 +374,13 @@ stages:
+   - id: kmc
+     kind: task
+     ref: "matsim-agents:w-alloy-lux-kmc"
+-    description: "Stage 7c: `kinetics build-network` + `kmc` (initial_state resolved to a catalog entry_id); exploratory; exits 3 until NEB results exist."
++    description: "Stage 7c: build the exploratory network, then run four isolated KMC replicas per temperature (600, 900, 1200, 1500 K), with up to eight replicas concurrently. Deterministic monitor reduces completed summaries; LLMs do not control rates or trajectories."
+     required_for_next: [cluster_dynamics]
++    requires_flag: resources.dft.enabled
+     uses: []
+-    compute: false
++    compute: true
+     script: campaigns/w-alloy-lux/stages/kmc.sh
+-    mode: login
++    mode: wrapper
+   - id: kinetics_sources
+     kind: task
+     ref: "matsim-agents:w-alloy-lux-kinetics-sources"
+diff --git a/campaigns/w-alloy-lux/stages/_common.sh b/campaigns/w-alloy-lux/stages/_common.sh
+index 21a6b77..ba8d29b 100755
+--- a/campaigns/w-alloy-lux/stages/_common.sh
++++ b/campaigns/w-alloy-lux/stages/_common.sh
+@@ -14,17 +14,21 @@ if [[ "${MATSIM_CONTAINER:-0}" == "1" ]]; then
+   _wrap="$(mktemp "${TMPDIR:-/tmp}/matsim-py.XXXXXX")"
+   {
+     echo '#!/usr/bin/env bash'
+-    echo 'exec apptainer exec ${MATSIM_CONTAINER_ROCM:+--rocm} \'
++    echo 'rocm=()'
++    echo '[[ "${MATSIM_CONTAINER_ROCM:-0}" == 1 ]] && rocm+=(--rocm)'
++    echo 'exec apptainer exec "${rocm[@]}" \'
+     echo '  ${MATSIM_CONTAINER_OVERLAY:+--overlay "${MATSIM_CONTAINER_OVERLAY}:ro"} \'
+-    echo '  --bind "${MATSIM_AGENTS_REPO}:${MATSIM_AGENTS_REPO}" --bind "${OUTPUT_DIR}:${OUTPUT_DIR}" \'
++    echo '  --bind "${MATSIM_AGENTS_REPO}:${MATSIM_AGENTS_REPO}" --bind "${OUTPUT_DIR}:${OUTPUT_DIR}" --bind "${STAGE_DIR}:${STAGE_DIR}" \'
+     echo '  ${MATSIM_PSEUDO_DIR:+--bind "${MATSIM_PSEUDO_DIR}:${MATSIM_PSEUDO_DIR}"} \'
+     echo '  ${MATSIM_CONTAINER_ENV:+--env "${MATSIM_CONTAINER_ENV}"} \'
++    echo '  ${HPO_REFERENCE_MANIFEST:+--bind "${HPO_REFERENCE_MANIFEST}:${HPO_REFERENCE_MANIFEST}"} \'
++    echo '  ${MATSIM_HYDRAGNN_LOGDIR:+--bind "${MATSIM_HYDRAGNN_LOGDIR}:${MATSIM_HYDRAGNN_LOGDIR}"} \'
+     echo '  --env "PYTHONPATH=${MATSIM_AGENTS_REPO}/src:${MATSIM_CONTAINER_PYPATH:-/opt/matsim-pkgs}" \'
+     echo '  "${MATSIM_SIF}" python3 "$@"'
+   } > "${_wrap}"
+   chmod +x "${_wrap}"
+   export MATSIM_PY="${_wrap}"
+-  export MATSIM_AGENTS_REPO MATSIM_SIF MATSIM_CONTAINER_OVERLAY MATSIM_CONTAINER_PYPATH MATSIM_CONTAINER_ROCM MATSIM_CONTAINER_ENV MATSIM_PSEUDO_DIR
++  export MATSIM_AGENTS_REPO MATSIM_SIF MATSIM_CONTAINER_OVERLAY MATSIM_CONTAINER_PYPATH MATSIM_CONTAINER_ROCM MATSIM_CONTAINER_ENV MATSIM_PSEUDO_DIR HPO_REFERENCE_MANIFEST MATSIM_HYDRAGNN_LOGDIR
+ fi
+ : "${MATSIM_PY:?set MATSIM_PY (python with matsim_agents deps, e.g. an environment built from the engine at the pin) or MATSIM_CONTAINER=1}"
+ export PROJECT_ROOT="${MATSIM_AGENTS_REPO}"
+@@ -38,7 +42,7 @@ OUTPUT_DIR="${OUTPUT_DIR:-$PWD/walloy-run-$(date +%Y%m%d)}"
+ [[ "${OUTPUT_DIR}" = /* ]] || OUTPUT_DIR="${PWD}/${OUTPUT_DIR}"
+ STAGE_DIR="$(CDPATH= cd -P -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ LUX_DIR="$(CDPATH= cd -P -- "${STAGE_DIR}/../deployments-lux" && pwd -P)"
+-export LUX_DIR OUTPUT_DIR
++export LUX_DIR OUTPUT_DIR STAGE_DIR
+ cd "${PROJECT_ROOT}" || exit 2
+ # The engine installs a `matsim-agents` entry point (matsim_agents.cli:app) but has no __main__; call the app directly.
+ matsim_agents() { "${MATSIM_PY}" -c 'from matsim_agents.cli import app; app()' "$@"; }
+diff --git a/campaigns/w-alloy-lux/stages/active_learning.sh b/campaigns/w-alloy-lux/stages/active_learning.sh
+index d4865de..5f1b121 100755
+--- a/campaigns/w-alloy-lux/stages/active_learning.sh
++++ b/campaigns/w-alloy-lux/stages/active_learning.sh
+@@ -1,18 +1,68 @@
+ #!/usr/bin/env bash
+-# Stage active_learning (guide step 8), PREPARE ONLY: generate and validate the AL campaign config. Login node, CPU.
+-# The engine's AL loop needs DFT labels (resources.dft.enabled) and runs live; this stage never starts it. With DFT off, the
+-# frozen-HydraGNN MLIP is exercised by the MLIP/MD smoke stages, not here. Run `active-learning run` manually after approval.
++# Submit isolated AL jobs for each temperature, then collect their labels automatically.
+ set -euo pipefail
++CALLER_DIR="$PWD"
+ # shellcheck disable=SC1091
+ source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+-source "${PROJECT_ROOT}/deployments/common/hydragnn-env.sh"   # exports HYDRAGNN_DIR for the MLIP config (frozen pin)
+-AL_DIR="${OUTPUT_DIR}/al-campaign"
++require_engine_pin
++AL_TEMPLATE="${AL_CONFIG:?set AL_CONFIG to the reviewed W-alloy AL YAML}"
++[[ "${AL_TEMPLATE}" = /* ]] || AL_TEMPLATE="${CALLER_DIR}/${AL_TEMPLATE}"
++[[ -f "${AL_TEMPLATE}" ]] || { echo "FAIL: AL_CONFIG not found: ${AL_TEMPLATE}" >&2; exit 2; }
++AL_TEMPLATE="$(realpath "${AL_TEMPLATE}")"
++: "${AL_TOTAL_DFT_BUDGET:?set total DFT-label cap in AL_TOTAL_DFT_BUDGET}"
++: "${NODES:?campaign launcher must provide NODES}"
++AL_FANOUT_DIR="${OUTPUT_DIR}/al-temperature-fanout"
++AL_STAGE_DIR="${STAGE_DIR}"
++export AL_FANOUT_DIR AL_STAGE_DIR OUTPUT_DIR PROJECT_ROOT MATSIM_AGENTS_REPO MATSIM_PY
++HELPER="${STAGE_DIR}/active_learning_fanout.py"
++WORKER="${STAGE_DIR}/active_learning_worker.sh"
+ mkdir -p "${OUTPUT_DIR}/logs"
+-[[ -e "${AL_DIR}" ]] && { echo "refusing to overwrite ${AL_DIR}" >&2; exit 2; }
+-matsim_agents active-learning init-campaign "${AL_DIR}" --mlip-config examples/mlip/hydragnn-gfm.yaml --dft-backend qe \
+-  --composition W --element Ta --element Cr --element V --element Hf --element Mo \
+-  2>&1 | tee "${OUTPUT_DIR}/logs/al-init.log"
+-AL_YAML="$(find "${AL_DIR}" -maxdepth 1 -name '*.yaml' | sort | head -1)"
+-# A fresh al.yaml has unapproved placeholders by design, so a validation failure is reported, not fatal.
+-matsim_agents active-learning validate-config "${AL_YAML}" 2>&1 | tee "${OUTPUT_DIR}/logs/al-validate.log" || echo "NOTE: al.yaml needs review/approvals before it validates (expected for a fresh campaign)"
+-echo "active_learning (prepare only) done: ${AL_DIR}; the AL loop was not started"
++TEMPLATE_COPY="${OUTPUT_DIR}/al-template.yaml"
++[[ ! -e "${TEMPLATE_COPY}" ]] || { echo "FAIL: ${TEMPLATE_COPY} exists; refusing to overwrite it" >&2; exit 2; }
++cp "${AL_TEMPLATE}" "${TEMPLATE_COPY}"
++CAMPAIGN_YAML="${STAGE_DIR}/../campaign.yaml"
++eval "$("${MATSIM_PY}" -c '
++import shlex,sys,yaml
++c=yaml.safe_load(open(sys.argv[1]))
++a=c["active_learning"]; p=a["parallelism"]; s=a["temperature_sweep"]
++for k,v in {
++ "MAX_DFT": c["resources"]["dft"].get("max_concurrent",1),
++ "TEMP_REPLICAS": s["replicas"],
++ "TEMP_CONCURRENCY": p["temperature_replicas"],
++ "DFT_PER_TEMP": p["dft_replicas_per_temperature"],
++ "MIN_TEMP_C": s["minimum_C"], "MAX_TEMP_C": s["maximum_C"],
++}.items(): print(f"export {k}={shlex.quote(str(v))}")
++' "${CAMPAIGN_YAML}")"
++(( TEMP_CONCURRENCY * DFT_PER_TEMP <= MAX_DFT )) || {
++  echo "FAIL: temperature_replicas (${TEMP_CONCURRENCY}) x dft_replicas_per_temperature (${DFT_PER_TEMP}) exceeds resources.dft.max_concurrent (${MAX_DFT})" >&2
++  exit 2
++}
++RUN_NODES=$((1 + DFT_PER_TEMP))
++(( NODES >= TEMP_CONCURRENCY * RUN_NODES )) || {
++  echo "FAIL: nested replicas require $((TEMP_CONCURRENCY * RUN_NODES)) nodes but campaign allocation has ${NODES}" >&2
++  exit 2
++}
++"${MATSIM_PY}" "${HELPER}" prepare "${TEMPLATE_COPY}" "${AL_FANOUT_DIR}" \
++  --total-budget "${AL_TOTAL_DFT_BUDGET}" --dft-concurrency "${DFT_PER_TEMP}" \
++  --array-concurrency "${TEMP_CONCURRENCY}" \
++  --minimum-temperature-C "${MIN_TEMP_C}" \
++  --maximum-temperature-C "${MAX_TEMP_C}" \
++  --temperature-count "${TEMP_REPLICAS}"
++for config in "${AL_FANOUT_DIR}"/configs/*.yaml; do
++  matsim_agents active-learning validate-config "${config}" \
++    >"${OUTPUT_DIR}/logs/$(basename "${config}" .yaml).validate.json"
++done
++RUN_COUNT="$("${MATSIM_PY}" -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["runs"]))' "${AL_FANOUT_DIR}/fanout.json")"
++(( TEMP_CONCURRENCY <= RUN_COUNT )) || TEMP_CONCURRENCY="${RUN_COUNT}"
++ARRAY_JOB="$(sbatch --parsable --array="0-$((RUN_COUNT - 1))%${TEMP_CONCURRENCY}" \
++  -A "${ACCOUNT:?set ACCOUNT}" -p "${PARTITION:-batch}" -N "${RUN_NODES}" \
++  --gpus-per-node="${GPUS_PER_NODE:-8}" --exclusive -t "${WALLTIME:-12:00:00}" \
++  -o "${OUTPUT_DIR}/logs/al-%A_%a.out" -e "${OUTPUT_DIR}/logs/al-%A_%a.err" \
++  --export=ALL "${WORKER}")"
++ARRAY_JOB="${ARRAY_JOB%%;*}"
++COLLECT_JOB="$(AL_COLLECT=1 MATSIM_CONTAINER_ROCM=0 sbatch --parsable \
++  --dependency="afterany:${ARRAY_JOB}" -A "${ACCOUNT}" -p "${PARTITION:-batch}" \
++  -N 1 -t 00:30:00 -o "${OUTPUT_DIR}/logs/al-collect-%j.out" \
++  -e "${OUTPUT_DIR}/logs/al-collect-%j.err" --export=ALL "${WORKER}")"
++echo "submitted ${RUN_COUNT} temperature runs as array ${ARRAY_JOB}; outer concurrency=${TEMP_CONCURRENCY}, inner DFT concurrency=${DFT_PER_TEMP} per temperature"
++echo "submitted dependent label collector ${COLLECT_JOB}"
+diff --git a/campaigns/w-alloy-lux/stages/kmc.sh b/campaigns/w-alloy-lux/stages/kmc.sh
+index 1784f4a..028f3ca 100755
+--- a/campaigns/w-alloy-lux/stages/kmc.sh
++++ b/campaigns/w-alloy-lux/stages/kmc.sh
+@@ -1,6 +1,6 @@
+ #!/usr/bin/env bash
+-# Stage kmc (stage 7c): kinetics build-network from the NEB records, validate, then kinetics kmc. EXPLORATORY (MLIP barriers; assumed
+-# attempt frequency unless VIBRATIONS_FILE supplies harmonic frequencies). initial_state is an entry_id from the catalog manifest (KMC_INITIAL_ENTRY = label or entry_id, default V1).
++# Stage kmc: build/validate the network once, run isolated KMC replica jobs by temperature,
++# then reduce their deterministic monitoring summaries. LLMs never control trajectories.
+ # Exit 3: NEB results missing (a dry run writes none).
+ set -euo pipefail
+ # shellcheck disable=SC1091
+@@ -12,6 +12,7 @@ need kinetics kmc; need kinetics build-network; need kinetics validate
+ CAT="${OUTPUT_DIR}/catalog"; NEB="${OUTPUT_DIR}/neb-mlip"; K="${OUTPUT_DIR}/kmc"
+ [[ -f "${NEB}/summary.json" ]] || { echo "FAIL: ${NEB}/summary.json missing; run defect_neb_mlip with DISPATCH=1 first"; exit 3; }
+ mkdir -p "${OUTPUT_DIR}/logs" "${K}"
++[[ ! -e "${K}/build.yaml" ]] || { echo "FAIL: ${K}/build.yaml already exists; refusing to overwrite" >&2; exit 2; }
+ sed "s#@@NEB_DIR@@#${NEB}#" "${STAGE_DIR}/../config/kmc-build-lux.yaml" > "${K}/build.yaml"
+ # Optional harmonic-TST prefactors (engine #133): VIBRATIONS_FILE lists per transition_id frequencies_min_THz / frequencies_saddle_THz.
+ if [[ -n "${VIBRATIONS_FILE:-}" ]]; then
+@@ -19,7 +20,37 @@ if [[ -n "${VIBRATIONS_FILE:-}" ]]; then
+   echo "vibrations_file: ${VIBRATIONS_FILE}" >> "${K}/build.yaml"
+ fi
+ matsim_agents kinetics build-network "${K}/build.yaml" --out "${K}/network.json" 2>&1 | tee "${OUTPUT_DIR}/logs/kmc-build.log"
+-"${MATSIM_PY}" -I "${STAGE_DIR}/render_defect_configs.py" kmc "${CAT}" "${STAGE_DIR}/../config/kmc-lux.yaml" "${K}/network.json" "${K}/kmc.yaml" "${KMC_INITIAL_ENTRY:-V1}"
+-INIT="$(sed -n 's/^initial_state: //p' "${K}/kmc.yaml")"
++BASE_KMC="${K}/base-kmc.yaml"
++"${MATSIM_PY}" -I "${STAGE_DIR}/render_defect_configs.py" kmc "${CAT}" "${STAGE_DIR}/../config/kmc-lux.yaml" "${K}/template.yaml" "${KMC_INITIAL_ENTRY:-V1}"
++"${MATSIM_PY}" - "${K}/template.yaml" "${K}/base-kmc.yaml" "${K}/network.json" <<'PY'
++import sys, yaml
++src, dst, network = sys.argv[1:]
++cfg = yaml.safe_load(open(src))
++cfg["network"] = network
++open(dst, "x").write(yaml.safe_dump(cfg, sort_keys=False))
++PY
++INIT="$(sed -n 's/^initial_state: //p' "${BASE_KMC}")"
+ matsim_agents kinetics validate "${K}/network.json" --initial-state "${INIT}" 2>&1 | tee "${OUTPUT_DIR}/logs/kmc-validate.log"
+-matsim_agents kinetics kmc "${K}/kmc.yaml" --out "${K}/out" 2>&1 | tee "${OUTPUT_DIR}/logs/kmc-run.log"
++POLICY="${STAGE_DIR}/../campaign.yaml"
++eval "$("${MATSIM_PY}" -c 'import shlex,sys,yaml; p=yaml.safe_load(open(sys.argv[1]))["kinetics"]["kmc"]; print("\n".join(f"export {k}={shlex.quote(str(p[v]))}" for k,v in [("KMC_REPLICA_COUNT","replicas_per_temperature"),("KMC_MAX_CONCURRENT","max_concurrent_replicas")]))' "${POLICY}")"
++ROOT="${K}/replicas"
++"${MATSIM_PY}" - "${POLICY}" "${K}/policy.yaml" <<'PY'
++import sys, yaml
++c=yaml.safe_load(open(sys.argv[1]))
++open(sys.argv[2], "x").write(yaml.safe_dump(c["kinetics"]["kmc"], sort_keys=False))
++PY
++"${MATSIM_PY}" "${STAGE_DIR}/kmc_fanout.py" prepare "${BASE_KMC}" "${ROOT}" "${K}/network.json" "${INIT}" "${K}/policy.yaml"
++COUNT="$("${MATSIM_PY}" -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["replicas"]))' "${ROOT}/replicas.json")"
++: "${NODES:?campaign launcher must provide NODES}"
++(( NODES >= KMC_MAX_CONCURRENT )) || { echo "FAIL: KMC max_concurrent_replicas=${KMC_MAX_CONCURRENT} exceeds allocated nodes=${NODES}" >&2; exit 2; }
++(( KMC_MAX_CONCURRENT <= COUNT )) || KMC_MAX_CONCURRENT="${COUNT}"
++export KMC_STAGE_DIR="${STAGE_DIR}"
++ARRAY_JOB="$(sbatch --parsable --array="0-$((COUNT - 1))%${KMC_MAX_CONCURRENT}" -A "${ACCOUNT:?set ACCOUNT}" -p "${PARTITION:-batch}" \
++  -N 1 --gpus-per-node="${GPUS_PER_NODE:-8}" --exclusive -t "${WALLTIME:-12:00:00}" \
++  -o "${OUTPUT_DIR}/logs/kmc-%A_%a.out" -e "${OUTPUT_DIR}/logs/kmc-%A_%a.err" --export=ALL "${STAGE_DIR}/kmc_worker.sh")"
++ARRAY_JOB="${ARRAY_JOB%%;*}"
++REDUCE_JOB="$(KMC_REDUCE=1 sbatch --parsable --dependency="afterany:${ARRAY_JOB}" -A "${ACCOUNT}" -p "${PARTITION:-batch}" \
++  -N 1 -t 00:15:00 -o "${OUTPUT_DIR}/logs/kmc-reduce-%j.out" -e "${OUTPUT_DIR}/logs/kmc-reduce-%j.err" \
++  --export=ALL "${STAGE_DIR}/kmc_worker.sh")"
++echo "submitted ${COUNT} KMC replicas as array ${ARRAY_JOB}; up to ${KMC_MAX_CONCURRENT} concurrent"
++echo "submitted deterministic monitor reducer ${REDUCE_JOB}"
+diff --git a/campaigns/w-alloy-lux/stages/mlip_qualification.sh b/campaigns/w-alloy-lux/stages/mlip_qualification.sh
+index ce4b5d5..1477332 100755
+--- a/campaigns/w-alloy-lux/stages/mlip_qualification.sh
++++ b/campaigns/w-alloy-lux/stages/mlip_qualification.sh
+@@ -15,6 +15,11 @@ set -euo pipefail
+ # shellcheck disable=SC1091
+ source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
+ require_engine_pin
++HPO_HANDOFF="${OUTPUT_DIR}/hpo/winner.env"
++if [[ -f "${HPO_HANDOFF}" ]]; then
++  source "${HPO_HANDOFF}"
++  echo "qualifying HPO-selected model ${MATSIM_HYDRAGNN_LOGDIR}"
++fi
+ GATE_PY=scripts/diagnostics/mlip_qualification_gate.py
+ EVAL_PY=scripts/diagnostics/mlip_physics_eval.py
+ REF=benchmarks/refractory_physics/pbe.yaml
+diff --git a/schemas/campaign.schema.json b/schemas/campaign.schema.json
+index 918160c..2605273 100644
+--- a/schemas/campaign.schema.json
++++ b/schemas/campaign.schema.json
+@@ -38,6 +38,108 @@
+         "stages": {"type": "object", "propertyNames": {"$ref": "#/$defs/stageId"}, "additionalProperties": {"$ref": "#/$defs/bindingName"}}
+       }
+     },
++    "active_learning": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["temperature_sweep", "parallelism"],
++      "properties": {
++        "temperature_sweep": {
++          "type": "object",
++          "additionalProperties": false,
++          "required": ["minimum_C", "maximum_C", "replicas"],
++          "properties": {
++            "minimum_C": {"type": "number"},
++            "maximum_C": {"type": "number"},
++            "replicas": {"type": "integer", "minimum": 2}
++          }
++        },
++        "parallelism": {
++          "type": "object",
++          "additionalProperties": false,
++          "required": ["temperature_replicas", "dft_replicas_per_temperature"],
++          "properties": {
++            "temperature_replicas": {"type": "integer", "minimum": 1},
++            "dft_replicas_per_temperature": {"type": "integer", "minimum": 1}
++          }
++        },
++        "hpo": {
++          "type": "object",
++          "additionalProperties": false,
++          "required": ["agent_replicas", "trials_per_agent", "max_concurrent_trials", "optimize", "bounds", "training", "selection_metric", "promotion"],
++          "properties": {
++            "agent_replicas": {"type": "integer", "minimum": 1},
++            "trials_per_agent": {"type": "integer", "minimum": 1},
++            "max_concurrent_trials": {"type": "integer", "minimum": 1},
++            "seed_base": {"type": "integer", "minimum": 0},
++            "optimize": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["learning_rate", "batch_size"]}},
++            "bounds": {
++              "type": "object",
++              "additionalProperties": false,
++              "required": ["learning_rate", "batch_size"],
++              "properties": {
++                "learning_rate": {"type": "array", "prefixItems": [{"type": "number", "exclusiveMinimum": 0}, {"type": "number", "exclusiveMinimum": 0}], "minItems": 2, "maxItems": 2},
++                "batch_size": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}], "minItems": 2, "maxItems": 2}
++              }
++            },
++            "training": {
++              "type": "object",
++              "additionalProperties": false,
++              "required": ["max_epochs", "learning_rate_scheduler", "early_stopping"],
++              "properties": {
++                "max_epochs": {"type": "integer", "minimum": 1},
++                "plateau_factor": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
++                "plateau_patience": {"type": "integer", "minimum": 0},
++                "learning_rate_scheduler": {"const": "reduce_on_validation_plateau"},
++                "early_stopping": {
++                  "type": "object",
++                  "additionalProperties": false,
++                  "required": ["monitor", "patience", "min_delta"],
++                  "properties": {
++                    "monitor": {"const": "validation_loss"},
++                    "patience": {"type": "integer", "minimum": 1},
++                    "min_delta": {"type": "number", "minimum": 0}
++                  }
++                }
++              }
++            },
++            "selection_metric": {"const": "validation_loss"},
++            "promotion": {"const": "single_best_trial_after_all_complete"},
++            "magnetic_cutoff_A": {"type": "number", "exclusiveMinimum": 0},
++            "magnetic_elements": {"type": "array", "items": {"type": "string"}},
++            "moment_size_weight": {"type": "number", "exclusiveMinimum": 0}
++          }
++        }
++      }
++    },
++    "kinetics": {
++      "type": "object",
++      "additionalProperties": false,
++      "properties": {
++        "kmc": {
++          "type": "object",
++          "additionalProperties": false,
++          "required": ["temperatures_K", "replicas_per_temperature", "trajectories_per_replica", "max_concurrent_replicas", "seed_base", "horizon_s", "max_events", "monitor"],
++          "properties": {
++            "temperatures_K": {"type": "array", "minItems": 1, "items": {"type": "number", "exclusiveMinimum": 0}},
++            "replicas_per_temperature": {"type": "integer", "minimum": 1},
++            "trajectories_per_replica": {"type": "integer", "minimum": 1},
++            "max_concurrent_replicas": {"type": "integer", "minimum": 1},
++            "seed_base": {"type": "integer", "minimum": 0},
++            "horizon_s": {"type": "number", "exclusiveMinimum": 0},
++            "max_events": {"type": "integer", "minimum": 1},
++            "monitor": {
++              "type": "object",
++              "additionalProperties": false,
++              "required": ["metrics", "llm_control"],
++              "properties": {
++                "metrics": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["n_absorbed", "censored_fraction", "mean_events", "mean_first_passage_s"]}},
++                "llm_control": {"const": false}
++              }
++            }
++          }
++        }
++      }
++    },
+     "resources": {
+       "type": "object",
+       "additionalProperties": false,
+diff --git a/tools/ai4s_validate/campaigns.py b/tools/ai4s_validate/campaigns.py
+index dee8558..f94fb9e 100644
+--- a/tools/ai4s_validate/campaigns.py
++++ b/tools/ai4s_validate/campaigns.py
+@@ -158,6 +158,40 @@ def check_campaign(root: Path, path: Path, sites: dict[str, dict | None], result
+     groups = int(dft.get("job_groups", 1))
+     if dft.get("max_concurrent") and int(dft["max_concurrent"]) > groups:
+         result.add(Finding("error", "campaign-resources", f"dft.max_concurrent {dft['max_concurrent']} exceeds job_groups {groups} (engine rejects this)", file=rel))
++    active_learning = data.get("active_learning") or {}
++    parallelism = active_learning.get("parallelism") or {}
++    outer = int(parallelism.get("temperature_replicas", 1))
++    inner = int(parallelism.get("dft_replicas_per_temperature", 1))
++    sweep = active_learning.get("temperature_sweep") or {}
++    if sweep:
++        if float(sweep.get("maximum_C", 0)) <= float(sweep.get("minimum_C", 0)):
++            result.add(Finding("error", "campaign-resources", "active_learning.temperature_sweep maximum_C must exceed minimum_C", file=rel))
++        if outer * inner > int(dft.get("max_concurrent", groups)):
++            result.add(Finding("error", "campaign-resources", f"active_learning nested DFT concurrency {outer} x {inner} exceeds resources.dft.max_concurrent {dft.get('max_concurrent', groups)}", file=rel))
++        required_nodes = outer * (1 + inner)
++        allocation = allocation_nodes(data)
++        if required_nodes > allocation:
++            result.add(Finding("error", "campaign-resources", f"active_learning nested replicas require {required_nodes} nodes but campaign allocation is {allocation}", file=rel))
++    hpo = active_learning.get("hpo") or {}
++    if hpo:
++        total_slots = int(hpo.get("agent_replicas", 1)) * int(hpo.get("trials_per_agent", 1))
++        concurrent_trials = int(hpo.get("max_concurrent_trials", 1))
++        if concurrent_trials > total_slots:
++            result.add(Finding("error", "campaign-resources", "active_learning.hpo max_concurrent_trials exceeds total agent trial slots", file=rel))
++        allocation = allocation_nodes(data)
++        if concurrent_trials > allocation:
++            result.add(Finding("error", "campaign-resources", f"active_learning.hpo concurrency {concurrent_trials} exceeds campaign allocation {allocation}", file=rel))
++    kmc = ((data.get("kinetics") or {}).get("kmc") or {})
++    if kmc:
++        temperatures = kmc.get("temperatures_K") or []
++        if len(temperatures) != len(set(temperatures)):
++            result.add(Finding("error", "campaign-resources", "kinetics.kmc temperatures_K must be unique", file=rel))
++        replica_concurrency = int(kmc.get("max_concurrent_replicas", 1))
++        replica_count = int(kmc.get("replicas_per_temperature", 1))
++        if replica_concurrency > replica_count * len(temperatures):
++            result.add(Finding("error", "campaign-resources", "kinetics.kmc max_concurrent_replicas exceeds total replica count", file=rel))
++        if replica_concurrency > allocation:
++            result.add(Finding("error", "campaign-resources", f"kinetics.kmc concurrency {replica_concurrency} exceeds campaign allocation {allocation}", file=rel))
+     if site is not None:
+         per_node = site["scheduler"]["gpus_per_node"]
+         gpus = (res.get("mlip") or {}).get("gpus")
+diff --git a/tools/ai4s_validate/tests/test_w_alloy_extension.py b/tools/ai4s_validate/tests/test_w_alloy_extension.py
+index ff24e82..98de50d 100644
+--- a/tools/ai4s_validate/tests/test_w_alloy_extension.py
++++ b/tools/ai4s_validate/tests/test_w_alloy_extension.py
+@@ -31,14 +31,104 @@ def test_chain_references_existing_stages():
+     assert stages["host_properties"]["required_for_next"] == ["alloy_sro_mc", "finite_temperature"]
+ 
+ 
+-def test_dft_flag_is_boolean_and_compute_stages_need_approval():
+-    # resources.dft.enabled is a user decision (off/on 2026-12-04); only its type is checked here.
++def test_dft_flag_controls_stages_without_separate_approval():
++    # DFT-consuming stages run automatically when resources.dft.enabled is true.
+     c = yaml.safe_load((CAMP / "campaign.yaml").read_text())
+     assert isinstance(c["resources"]["dft"]["enabled"], bool)
+-    for sid in NEW:
+-        s = _stages()[sid]
+-        if s["compute"]:
+-            assert s.get("needs_approval") is True
++    for stage in c["stages"]:
++        if stage.get("requires_flag") == "resources.dft.enabled":
++            assert stage.get("needs_approval", False) is False
++
++
++def test_w_alloy_active_learning_hierarchy_fits_campaign_allocation():
++    campaign = yaml.safe_load((CAMP / "campaign.yaml").read_text())
++    outer = campaign["active_learning"]["parallelism"]["temperature_replicas"]
++    inner = campaign["active_learning"]["parallelism"]["dft_replicas_per_temperature"]
++    dft = campaign["resources"]["dft"]
++    assert outer == 2
++    assert inner == 3
++    assert outer * inner <= dft["max_concurrent"]
++    assert outer * (1 + inner) <= dft["job_groups"] * dft["nodes_per_job"]
++
++
++def test_w_alloy_hpo_concurrency_fits_allocated_nodes():
++    campaign = yaml.safe_load((CAMP / "campaign.yaml").read_text())
++    hpo = campaign["active_learning"]["hpo"]
++    assert hpo["agent_replicas"] * hpo["trials_per_agent"] >= hpo["max_concurrent_trials"]
++    assert hpo["max_concurrent_trials"] <= 8
++
++
++def test_hpo_global_reservation_avoids_duplicate_parameter_pairs(tmp_path):
++    sys.path.insert(0, str(CAMP / "stages"))
++    from hpo_controller import _reserve_proposal
++
++    bounds = {"learning_rate": [1e-5, 1e-2], "batch_size": [4, 16]}
++    root = tmp_path / "hpo"
++    first = _reserve_proposal(root, "agent-00-trial-00", {"learning_rate": 1e-4, "batch_size": 8}, bounds)
++    second = _reserve_proposal(root, "agent-01-trial-00", {"learning_rate": 1e-4, "batch_size": 8}, bounds)
++    assert (first["learning_rate"], first["batch_size"]) != (
++        second["learning_rate"], second["batch_size"]
++    )
++    registry = json.loads((root / "proposal-registry.json").read_text())
++    assert len(registry["trials"]) == 2
++
++
++def test_active_learning_fanout_generates_isolated_temperature_configs(tmp_path):
++    template = tmp_path / "template.yaml"
++    template.write_text(
++        "random_seed: 19\n"
++        "md: {seed_source: {kind: paths, paths: [/tmp/seed.extxyz]}, temperature_K: 300}\n"
++        "trainer: {enabled: true, promote_model: false, promotion_approved: false}\n"
++        "loop: {out_dir: /tmp/al, n_iterations: 1}\n"
++        "resources:\n"
++        "  pools:\n"
++        "    mlip: {nodes: 1, devices: [0, 1]}\n"
++        "    training: {nodes: 1, devices: [7]}\n"
++        "    dft: {nodes: rest, devices: all, max_concurrent: 8}\n"
++    )
++    output = tmp_path / "fanout"
++    helper = CAMP / "stages" / "active_learning_fanout.py"
++    subprocess.run(
++        [
++            sys.executable,
++            str(helper),
++            "prepare",
++            str(template),
++            str(output),
++            "--total-budget",
++            "103",
++            "--dft-concurrency",
++            "2",
++            "--array-concurrency",
++            "4",
++            "--minimum-temperature-C",
++            "1000",
++            "--maximum-temperature-C",
++            "2000",
++            "--temperature-count",
++            "20",
++        ],
++        check=True,
++        capture_output=True,
++        text=True,
++    )
++    manifest = json.loads((output / "fanout.json").read_text())
++    configs = [yaml.safe_load(path.read_text()) for path in sorted((output / "configs").glob("*.yaml"))]
++    assert len(configs) == 20
++    assert manifest["temperatures_C"][0] == 1000
++    assert manifest["temperatures_C"][-1] == 2000
++    assert manifest["temperatures_K"][0] == 1273.15
++    assert manifest["temperatures_K"][-1] == 2273.15
++    assert sum(run["max_dft_calculations"] for run in manifest["runs"]) == 103
++    assert len({config["random_seed"] for config in configs}) == 20
++    assert len({config["loop"]["out_dir"] for config in configs}) == 20
++    assert all(not config["trainer"]["enabled"] for config in configs)
++    assert all(config["resources"]["pools"]["dft"]["nodes"] == 2 for config in configs)
++    assert all(config["resources"]["pools"]["dft"]["max_concurrent"] == 2 for config in configs)
++    assert manifest["parallelism"] == {
++        "temperature_replicas": 4,
++        "dft_replicas_per_temperature": 2,
++    }
+ 
+ 
+ FIX = Path(__file__).parent / "fixtures" / "engine_w_properties"   # built from the engine's own result models, see gen_engine_fixtures.py
+diff --git a/tools/hpc/campaign_launch.sh b/tools/hpc/campaign_launch.sh
+index 49b71be..e578799 100755
+--- a/tools/hpc/campaign_launch.sh
++++ b/tools/hpc/campaign_launch.sh
+@@ -241,7 +241,12 @@ case "${mode}" in
+            echo "  ACCOUNT=\"$([ -n "${acct_prefix}" ] && echo "${account}" || echo "\$${account_param}")\" NODES=${nodes}${walltime:+ WALLTIME=${walltime}} ${script}   # SUBMIT=1 is added only with --submit" ;;
+ esac
+ 
+-if [ "${submit}" -eq 1 ]; then
++auto_active_learning=0
++if [ "${stage}" = "active_learning" ] && [ "$(render get dft_enabled)" = "True" ]; then
++  auto_active_learning=1
++fi
++
++if [ "${submit}" -eq 1 ] || [ "${auto_active_learning}" -eq 1 ]; then
+   [ "${script}" != "<stage-script>" ] || { echo "refusing --submit: no stage script" >&2; exit 4; }
+   [ -f "${REPO_ROOT}/${script}" ] || { echo "refusing --submit: ${script} not found" >&2; exit 4; }
+   [ "${plan_rejected}" -eq 0 ] || { echo "refusing --submit: the engine rejected the rendered resource plan" >&2; exit 4; }
