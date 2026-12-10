@@ -1239,7 +1239,7 @@ class EnvelopeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d)
             self._envelope(out, total=approvals.MAX_CAMPAIGN_NODE_HOURS + 1)
-            with self.assertRaisesRegex(approvals.ApprovalError, "campaign ceiling 3000"):
+            with self.assertRaisesRegex(approvals.ApprovalError, "campaign ceiling 100"):
                 approvals.load(out, "envelope")
 
     def test_own_approval_wins_and_campaign_marks_the_dft_stages_outside(self):
@@ -1403,10 +1403,10 @@ class Fix4Test(unittest.TestCase):
     def test_per_job_cap_applies_to_each_slurm_job_of_a_stage(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d)
-            self._envelope(out, total=1000, per_job=384)
+            self._envelope(out, total=100, per_job=38.4)
             with self.assertRaises(approvals.ApprovalError):
-                approvals.Authority(out).reserve("active_learning", "one-job", 552)
-            approvals.Authority(out).reserve("active_learning", "five-arrays", 552, jobs=5)
+                approvals.Authority(out).reserve("active_learning", "one-job", 55.2)
+            approvals.Authority(out).reserve("active_learning", "five-arrays", 55.2, jobs=5)
         self.assertEqual(graph.load(CAMP / "campaign.yaml").stages["active_learning"].raw["slurm_jobs"], 5)
 
     def test_driver_status_separates_running_jobs_from_an_idle_campaign(self):
