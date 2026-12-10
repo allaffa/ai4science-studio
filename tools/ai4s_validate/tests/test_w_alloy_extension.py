@@ -432,7 +432,8 @@ def test_active_learning_fanout_is_a_pyramid_and_rejects_inverted_splits():
     for key in ("structures_per_tier", "dft_labels_per_tier"):
         counts = [plan[key][str(t)] for t in tiers]
         assert counts == sorted(counts, reverse=True) and counts[-1] > 0, key
-    assert plan["structure_count"] == 20 * 167 * 10
+    al = yaml.safe_load((CAMP / "campaign.yaml").read_text())["active_learning"]
+    assert plan["structure_count"] == al["temperature_sweep"]["replicas"] * al["agents_per_temperature"] * al["structures_per_agent"]
     bad = yaml.safe_load((CAMP / "campaign.yaml").read_text())
     bad["active_learning"]["structures_per_tier"] = {"54": 1, "128": 1, "250": 2, "432": 3, "1024": 3}
     try:

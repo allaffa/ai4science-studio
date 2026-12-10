@@ -136,8 +136,8 @@ budget:
 agents:
   # Campaign-wide admission over every branch: stages wait (waiting_capacity) rather than flood the queue.
   admission:
-    max_jobs: 4              # mock no-DFT campaign: at most 5 nodes in flight
-    max_nodes: 5
+    max_jobs: 6              # mock no-DFT campaign: 5 AL pilot arrays + 1 stage job; nodes stay at 5
+    max_nodes: 6
     max_llm_calls: 24        # concurrent calls to any model without its own cap (opus roles)
     # Ramp probe 2026-12-09 (runs/walloy-20261210/ramp): each model is clean at 24; haiku and ml4 hit 429 at 48.
     max_llm_calls_per_model: {claude-haiku-amazon: 24, muse-spark: 24, ml4: 24}
@@ -161,7 +161,7 @@ active_learning:
     minimum_C: 1000
     maximum_C: 2000
     replicas: 20
-  agents_per_temperature: 167  # 20 x 167 = 3,340 shard agents per branch; x 10 branches x 3 cycles = 100,200
+  agents_per_temperature: 10   # mock campaign: 20 x 10 = 200 shard agents (~150 s each, ~8 node-hours)
   structures_per_agent: 10
   structure_tiers: [54, 128, 250, 432, 1024]
   # Pyramid: many cheap small cells, progressively fewer as the cell grows, never zero at 1,024 atoms (P11).

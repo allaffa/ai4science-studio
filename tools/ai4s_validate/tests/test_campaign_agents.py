@@ -1456,9 +1456,9 @@ class OpsTest(unittest.TestCase):
             root = Path(d)
             (root / "hypotheses").mkdir()
             runs = [self._branch(root, f"H0{i}") for i in range(2)]
-            coordinator._record_job(runs[0], "a", [str(500000 + i) for i in range(limit - 1)])
+            coordinator._record_job(runs[0], "a", [str(500000 + i) for i in range(limit - 1)], nodes=1)
             self.assertFalse(coordinator.admission_full(camp, runs[1])[0])
-            coordinator._record_job(runs[1], "b", ["600000"])
+            coordinator._record_job(runs[1], "b", ["600000", "600001"])
             full, why = coordinator.admission_full(camp, runs[1])
             self.assertTrue(full, why)
             self.assertIn("waiting_capacity", policy.RETRY_STATES)
@@ -1862,6 +1862,39 @@ class MockCampaignTest(unittest.TestCase):
         self.assertNotIn("dft", camp.stages["active_learning"].uses)
         al = (CAMP / "config" / "al.yaml").read_text()
         self.assertRegex(al, r"(?m)^  dft_mode: record_only\b")
+
+
+class JobStateFixTest(unittest.TestCase):
+    """Ended jobs stop counting against admission; AL pilot timeouts are not failures."""
+
+    def test_ended_stage_jobs_are_no_longer_counted(self):
+        camp = graph.load(CAMP / "campaign.yaml")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "hypotheses").mkdir()
+            run = root / "hypotheses" / "cycle-001" / "H00" / "run"
+            run.mkdir(parents=True)
+            coordinator._record_job(run, "active_learning", [str(700000 + i) for i in range(camp.data["agents"]["admission"]["max_jobs"])])
+            self.assertTrue(coordinator.admission_full(camp, run)[0])
+            coordinator._mark_jobs_ended(run, "active_learning", "completed")
+            self.assertFalse(coordinator.admission_full(camp, run)[0])
+
+    def test_pilot_timeout_with_shards_left_is_not_a_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            fan = out / "active-learning-fanout"
+            (fan / "claims").mkdir(parents=True)
+            (fan / "fanout-plan.json").write_text(json.dumps({"shards": [{"tiers": [{}, {}]}, {"tiers": [{}, {}]}]}))
+            (fan / "claims" / "t54-0" / "done").parent.mkdir()
+            (fan / "claims" / "t54-0" / "done").touch()
+            why = "Slurm job 472286 ended in states ['TIMEOUT']"
+            self.assertTrue(coordinator._pilots_timed_out_with_work_left(out, "active_learning", why))
+            self.assertFalse(coordinator._pilots_timed_out_with_work_left(out, "finetune", why))
+            self.assertFalse(coordinator._pilots_timed_out_with_work_left(out, "active_learning", "Slurm job 1 ended in states ['FAILED']"))
+            for shard in range(1, 4):
+                (fan / "claims" / f"t54-{shard}").mkdir()
+                (fan / "claims" / f"t54-{shard}" / "done").touch()
+            self.assertFalse(coordinator._pilots_timed_out_with_work_left(out, "active_learning", why))
 
 
 if __name__ == "__main__":
