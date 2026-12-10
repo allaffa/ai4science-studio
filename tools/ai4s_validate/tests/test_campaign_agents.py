@@ -1831,6 +1831,39 @@ class AgentHistoryTest(unittest.TestCase):
             self.assertNotIn("HISTORY:", seen["user"])
 
 
+
+class MockCampaignTest(unittest.TestCase):
+    def test_skip_stages_are_recorded_skipped_without_running(self):
+        camp = graph.load(CAMP / "campaign.yaml")
+        skip = set(camp.data["agents"]["skip_stages"])
+        self.assertTrue({"finetune", "finetune_ensemble", "branch_update", "hpo"} <= skip)
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            ran = []
+
+            def run_stage(campaign_yaml, sid, *, output_dir, execute, env_extra, log_dir):
+                ran.append(sid)
+                log_dir.mkdir(parents=True, exist_ok=True)
+                (log_dir / f"{sid}.log").write_text("ok\n")
+                return 0, log_dir / f"{sid}.log"
+
+            with patch("campaign_agents.coordinator.launch.run_stage", side_effect=run_stage), \
+                    patch("campaign_agents.coordinator.stage_agents.report"):
+                coordinator.tick(CAMP / "campaign.yaml", out, plan_only=True, use_llm=False)
+            states = json.loads((out / "agents" / "state.json").read_text())["stages"]
+            self.assertTrue(skip.isdisjoint(ran))
+            self.assertTrue(all(states[s]["state"] == "skipped" for s in skip))
+
+    def test_record_only_active_learning_needs_verdicts_not_labels(self):
+        camp = graph.load(CAMP / "campaign.yaml")
+        self.assertEqual(camp.data["active_learning"]["dft_mode"], "record_only")
+        self.assertFalse(camp.data["resources"]["dft"]["enabled"])
+        self.assertIsNone(camp.stages["active_learning"].requires_flag)
+        self.assertNotIn("dft", camp.stages["active_learning"].uses)
+        al = (CAMP / "config" / "al.yaml").read_text()
+        self.assertRegex(al, r"(?m)^  dft_mode: record_only\b")
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -2004,3 +2037,4 @@ class StrandedReservationTest(unittest.TestCase):
         self.assertEqual(moved, ["101"])
         self.assertIn(["scontrol", "update", "JobId=101", "Reservation="], calls)
         self.assertEqual(coordinator.release_stranded_reservations([]), [])
+

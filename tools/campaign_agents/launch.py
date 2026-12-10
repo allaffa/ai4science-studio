@@ -74,6 +74,8 @@ def run_stage(campaign_yaml: Path, sid: str, *, output_dir: Path, execute: bool,
     if execute and sid == "active_learning":
         for handoff in ("finetune-ensemble/ensemble.env", "agents/al-agent/next-cycle.env"):
             env.update(_load_handoff(Path(output_dir) / handoff, env))
+        if not env.get("AL_MODEL_0") and env.get("AL_ENSEMBLE_ENV"):
+            env.update(_load_handoff(Path(env["AL_ENSEMBLE_ENV"]), env))
     if execute and sid == "finetune_ensemble":
         env["BUDGET_RESERVED"] = "1"
         env["BUDGET_NODE_HOURS"] = "8"

@@ -77,14 +77,14 @@ description: >
   transmutation_timeline's OpenMC depletion step). Installer only; no engine code change since ee089a13.
   Pin bumped 2026-12-09 to ba6d2ff0 (ORNL main; #187: the OpenMC installer requires pydantic>=2.7, the pyproject floor).
   Mock branch 2026-12-10: pinned to allaffa/matsim-agents branch mock-al-no-dft (from ORNL main f34b22d8,
-  #188-#190), for a mock campaign that runs no DFT.
+  #188-#190), for a mock campaign that runs no DFT; 306acf57 adds AL loop.dft_mode record_only.
   Starting model 2026-12-08 (owner): every fine-tune starts from fine-tune 1 'mh' (inputs FT_INIT and
   FT_CONTROL_INIT; docs/STARTING_MODEL_2026-12-08.md), not from branch-7 directly. All 18 fine-tune-1 models are
   kept read-only with checksums; stages/finetune.sh and finetune_ensemble.sh verify the initializer's sha256.
 
 engine:
   repo: allaffa/matsim-agents
-  commit: f34b22d817515ea6f9aa060726c85edb8bf105ac
+  commit: 306acf57e39366ee0d7b5497f7674406862016ab
   application: examples/fusion_bcc_1024/application.yaml
   workflow_config: examples/fusion_bcc_1024/campaign.yaml
   # Engine SCF-solver profile (engine PR #163, in engine.commit): mixing_beta 0.1, mixing_ndim 12. The engine writes it
@@ -118,7 +118,7 @@ llm:
 
 resources:
   dft:
-    enabled: true           # DFT ON (2026-12-04, user decision; it was paused earlier that day). Submissions still need approval
+    enabled: false          # mock campaign: no DFT; AL agents only record which candidates would need it
     job_groups: 8           # E3 pilot: 8 one-node groups (see e3-qe-lux KNOWLEDGE-BASE 1.6)
     nodes_per_job: 1
     max_concurrent: 8
@@ -144,6 +144,8 @@ agents:
   # Composition-independent setup runs once per cycle, in the first branch; the others link its outputs. Every
   # model and label stage (finetune, ensemble, AL, HPO, qualification, ...) runs in every branch.
   cycle_shared_stages: [stage_pseudopotentials, offline_checks, generate_inputs, pooled_base_model, pooled_qualification]
+  # Mock campaign: stages that need new DFT labels (or retrain from them) are recorded skipped.
+  skip_stages: [finetune, finetune_ensemble, branch_update, hpo, pooled_base_model, pooled_qualification]
   # Transient Slurm ends are resubmitted (per stage, per cycle) before the stage is marked failed.
   resubmit_states: [NODE_FAIL, PREEMPTED, BOOT_FAIL]
   max_resubmits: 2
@@ -173,6 +175,7 @@ active_learning:
   max_concurrent_hypotheses: 1  # one branch at a time: its 5 one-node AL pilots fill the 5-node cap
   large_tier_label_floor: 1
   execution: automatic
+  dft_mode: record_only   # mock campaign: AL agents write dft_escalation.json verdicts; no DFT labels
   # Pilot pools (one array job per cell size; each pilot claims shards until the queue is empty or its wall time
   # ends). The pool size, not the ledger, bounds the spend: nodes x pilots x walltime_h per tier.
   pilots:
@@ -238,6 +241,11 @@ inputs:
     required: true
     default: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0/manifest.json
     description: Starting-round frame manifest used to preserve training membership and references.
+  AL_ENSEMBLE_ENV:
+    type: path
+    required: false
+    default: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261210b/hypotheses/cycle-001/H00/run/finetune-ensemble/ensemble.env
+    description: "Mock campaign: the 10 fine-tuned AL ensemble members (from FT_INIT) of walloy-20261210b H00, reused instead of retraining."
   PW_BIN:
     type: path
     required: false
@@ -330,9 +338,8 @@ stages:
     ref: "matsim-agents:w-alloy-lux-active-learning"
     description: "Automatically fan out 20 temperature runs concurrently. Each temperature has 10 independent AL agents, each assigned 100 deterministic MD starting structures balanced across 54, 128, 250, 432 and 1,024 atoms. This is 20,000 starting structures, not pre-committed DFT labels; AL acquires up to 200 labels per tier run and the campaign ledger enforces the available budget."
     required_for_next: [branch_update]
-    requires_flag: resources.dft.enabled
     script: campaigns/w-alloy-lux/stages/active_learning_fanout.sh
-    uses: [mlip, dft, llm, train]   # MLIP MD (pool mlip), QE labels (pool dft), fine-tune (pool training, only when the engine al.yaml sets trainer.enabled)
+    uses: [mlip, llm]   # mock: MLIP MD and LLM shard agents; DFT escalation is recorded, never run (loop.dft_mode record_only)
     mlip_backend: hydragnn          # init-campaign --mlip-config examples/mlip/hydragnn-gfm.yaml (stages/active_learning.sh)
     compute: true
     needs_approval: false

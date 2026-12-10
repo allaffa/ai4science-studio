@@ -141,6 +141,7 @@ loop:
   dataset_format: extxyz
   resume: true
   fail_fast: false
+  dft_mode: record_only   # mock campaign: write iteration_*/dft_escalation.json; no DFT
   # No frozen benchmark sets: none exist at 128-1,024 atoms. They only score learning curves (engine promotion.py);
   # acquisition, labelling and promotion never read them.
   benchmark_sets: []

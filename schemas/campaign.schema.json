@@ -97,6 +97,8 @@
                          "max_llm_calls": {"type": "integer", "minimum": 1},
                          "max_llm_calls_per_model": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}}},
         "cycle_shared_stages": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/stageId"}},
+        "skip_stages": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/stageId"},
+                        "description": "Stages recorded skipped without running (mock campaigns)."},
         "resubmit_states": {"type": "array", "items": {"type": "string"}},
         "max_resubmits": {"type": "integer", "minimum": 0},
         "mlip_stage_job": {"type": "object", "additionalProperties": false,
@@ -136,6 +138,8 @@
         "max_concurrent_hypotheses": {"type": "integer", "minimum": 1, "description": "Hypothesis branches advanced at once."},
         "large_tier_label_floor": {"type": "integer", "minimum": 0, "description": "Minimum 1,024-atom labels per shard per cycle (pillar P11)."},
         "execution": {"enum": ["automatic"]},
+        "dft_mode": {"enum": ["run", "record_only"],
+                     "description": "record_only (mock campaigns): AL shards record DFT verdicts; no labels are expected."},
         "pilots": {
           "type": "object",
           "additionalProperties": false,

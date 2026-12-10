@@ -113,7 +113,7 @@ class CampaignChecks(unittest.TestCase):
     def test_dft_on_renders_dft_pool_and_needs_mlip_overlay(self) -> None:
         from ai4s_validate.campaign_render import summarize
 
-        self.codes(lambda d: None)  # shipped campaign: resources.dft.enabled is true (2026-12-04 decision)
+        self.codes(lambda d: d["resources"]["dft"].update(enabled=True))  # the mock campaign ships DFT off
         info = summarize(self.path, {"HOME": "/h"}, self.tmp)
         self.assertIn("dft", info["resources_plan"]["resources"]["pools"])
         # active_learning uses mlip once DFT is on, but declares mlip_backend: hydragnn, so the mace overlay is skipped

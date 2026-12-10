@@ -122,6 +122,7 @@ case "${MODE}" in
       --prepare "${temp_key}-${agent_key}" "${AL_TIER}" "${AL_CYCLE:-1}")"
     # The branch's 10 fine-tuned members (AL_MODEL_0..9, AL_CHECKPOINT), written by finetune_ensemble.
     ens="${OUTPUT_DIR}/finetune-ensemble/ensemble.env"
+    [[ -f "${ens}" || -z "${AL_ENSEMBLE_ENV:-}" ]] || ens="${AL_ENSEMBLE_ENV}"
     [[ -f "${ens}" ]] || { echo "BLOCKED: ${ens} missing (finetune_ensemble not done)" >&2; exit 3; }
     # shellcheck disable=SC1090
     source "${ens}"

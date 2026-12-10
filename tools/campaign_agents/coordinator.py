@@ -69,6 +69,9 @@ def _tick(campaign_yaml: Path, output_dir: Path, *, plan_only: bool, use_llm: bo
             if next_cycle.is_file() and "export AL_DECISION=stop" not in next_cycle.read_text():
                 current = "planned"
                 state.record(sid, state="planned", note="AL agent requested another cycle")
+        if current in ("pending", "planned") and sid in set(ops(campaign).get("skip_stages") or []):
+            state.record(sid, state="skipped", note="agents.skip_stages (mock campaign)")
+            current = "skipped"
         if current in ("done", "skipped") or current in policy.HALT_STATES:
             report.append((sid, current, state.stage(sid).get("note", "")))
             continue
@@ -119,7 +122,8 @@ def _tick(campaign_yaml: Path, output_dir: Path, *, plan_only: bool, use_llm: bo
                 state.record(sid, state="failed", note=f"Slurm accounting reconciliation failed: {exc}")
                 report.append((sid, "failed", f"Slurm accounting reconciliation failed: {exc}"))
                 continue
-            if sid == "active_learning" and not (Path(output_dir) / "al-labels" / "labelled.extxyz").is_file():
+            if (sid == "active_learning" and campaign.data.get("active_learning", {}).get("dft_mode") != "record_only"
+                    and not (Path(output_dir) / "al-labels" / "labelled.extxyz").is_file()):
                 rc_c, log_c = launch.run_stage(campaign_yaml, sid, output_dir=output_dir, execute=False,
                                                env_extra={**(branch_env or {}), "AL_FANOUT_MODE": "collect"},
                                                log_dir=output_dir / "agents" / "stage-logs")
@@ -127,6 +131,11 @@ def _tick(campaign_yaml: Path, output_dir: Path, *, plan_only: bool, use_llm: bo
                     why = f"{why}; label collection exited {rc_c} (see {log_c})"
             spec = stage_agents.load_groups(campaign_yaml.parent)[1]["specs"].get(sid, {})
             missing = [item for item in spec.get("outputs", []) if not (Path(output_dir) / item).exists()]
+            if sid == "active_learning" and campaign.data.get("active_learning", {}).get("dft_mode") == "record_only":
+                # Record-only shards write DFT verdicts, never labels.
+                missing = [] if any((Path(output_dir) / "active-learning-fanout").glob(
+                    "temperatures/*/agents/*/tier-*/run/iteration_*/dft_escalation.json")) else [
+                    "active-learning-fanout/**/dft_escalation.json"]
             if missing:
                 reason = f"Slurm jobs completed; waiting for stage artifacts: {missing}"
                 state.record(sid, state="running", note=reason)
