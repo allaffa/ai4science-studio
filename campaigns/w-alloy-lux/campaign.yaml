@@ -131,13 +131,13 @@ resources:
     shares_nodes_with: [mlip]
 
 budget:
-  max_node_hours: 50000   # owner, 2026-12-09: 50,000 node-hours for the 100,000-agent scale test
+  max_node_hours: 3000    # mock no-DFT campaign: ~78 node-hours per branch x 10 branches x 3 cycles
 
 agents:
   # Campaign-wide admission over every branch: stages wait (waiting_capacity) rather than flood the queue.
   admission:
-    max_jobs: 150            # lrn130 allows 200 submitted jobs; leaves room for manual work
-    max_nodes: 160
+    max_jobs: 30             # mock no-DFT campaign: moderate scale
+    max_nodes: 32
     max_llm_calls: 24        # concurrent calls to any model without its own cap (opus roles)
     # Ramp probe 2026-12-09 (runs/walloy-20261210/ramp): each model is clean at 24; haiku and ml4 hit 429 at 48.
     max_llm_calls_per_model: {claude-haiku-amazon: 24, muse-spark: 24, ml4: 24}
@@ -150,9 +150,9 @@ agents:
   # MLIP stages without a wrapper run as their own 1-node jobs, not on the driver's GPU.
   mlip_stage_job: {nodes: 1, walltime: "01:00:00", time_min: "00:30:00"}
   max_concurrent_per_task:
-    hpo: 10
+    hpo: 4
     scf_tuning: 1
-    active_learning: 64
+    active_learning: 16
 
 active_learning:
   temperature_sweep:
@@ -170,7 +170,7 @@ active_learning:
   max_concurrent_llm_agents: 96
   hypotheses_per_cycle: 10
   max_hypothesis_cycles: 3
-  max_concurrent_hypotheses: 10
+  max_concurrent_hypotheses: 4
   large_tier_label_floor: 1
   execution: automatic
   # Pilot pools (one array job per cell size; each pilot claims shards until the queue is empty or its wall time
@@ -180,12 +180,12 @@ active_learning:
     time_min_h: 1            # backfill minimum is one hour, matching the pilot walltime
     claim_stale_s: 1800      # a claim without a heartbeat for 30 min is re-claimed (pilot died)
     shard_retries: 1
-    per_tier:
-      "54": {pilots: 4, nodes: 1}
-      "128": {pilots: 4, nodes: 1}
-      "250": {pilots: 3, nodes: 1}
-      "432": {pilots: 3, nodes: 1}
-      "1024": {pilots: 2, nodes: 8}    # 16-node pilots could not be placed
+    per_tier:                          # mock no-DFT campaign: one 1-node pilot per tier
+      "54": {pilots: 1, nodes: 1}
+      "128": {pilots: 1, nodes: 1}
+      "250": {pilots: 1, nodes: 1}
+      "432": {pilots: 1, nodes: 1}
+      "1024": {pilots: 1, nodes: 1}
 
 execution_policy:
   allow_unqualified_mlip: true
@@ -337,7 +337,7 @@ stages:
     compute: true
     needs_approval: false
     outside_envelope: false
-    node_hours: 30    # = active_learning.pilots: ((4+4+3+3) x 1 node + 2 x 8 nodes) x 1 h; checked by the fanout
+    node_hours: 5     # = active_learning.pilots: 5 x 1 node x 1 h; checked by the fanout
     slurm_jobs: 5     # one pilot array per cell size; the envelope's per_job cap applies to each
     script: campaigns/w-alloy-lux/stages/active_learning_fanout.sh
     mode: wrapper

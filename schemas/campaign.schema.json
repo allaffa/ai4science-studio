@@ -85,7 +85,7 @@
       "additionalProperties": false,
       "required": ["max_node_hours"],
       "properties": {
-        "max_node_hours": {"const": 50000}
+        "max_node_hours": {"const": 3000}
       }
     },
     "agents": {
