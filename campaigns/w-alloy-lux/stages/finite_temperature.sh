@@ -6,6 +6,13 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 require_engine_pin
 mkdir -p "${OUTPUT_DIR}/logs" "${OUTPUT_DIR}/finite-temperature"
+if [[ -n "${PHASE_FREE_ENERGY_EVIDENCE:-}" ]]; then
+	"${MATSIM_PY}" "${STAGE_DIR}/phase_free_energy.py" --evidence "${PHASE_FREE_ENERGY_EVIDENCE}" \
+		--out "${OUTPUT_DIR}/finite-temperature/bundle.json" \
+		--report "${OUTPUT_DIR}/finite-temperature/report.json" \
+		2>&1 | tee "${OUTPUT_DIR}/logs/phase-free-energy.log"
+	exit 0
+fi
 if [[ ! -d "${OUTPUT_DIR}/host" ]]; then echo "FAIL: ${OUTPUT_DIR}/host missing; run host_properties (RUN=1) first"; exit 3; fi
 B="${OUTPUT_DIR}/finite-temperature/bundle.json"
 if [[ -n "${PHONON_STUDY_PLAN:-}" ]]; then
