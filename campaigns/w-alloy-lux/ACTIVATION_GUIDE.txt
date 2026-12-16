@@ -1,5 +1,8 @@
 W-ALLOY-LUX CAMPAIGN: ACTIVATION
 
+Scientific calibration and validation backlog (not yet production validated):
+  docs/SCIENTIFIC_READINESS_TODO.md
+
 This file is superseded. The campaign has no single activation switch and no `resume stage`
 command: each costly stage is launched by hand from its own script, and stages marked
 needs_approval in campaign.yaml wait for an owner decision.
