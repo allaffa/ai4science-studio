@@ -86,13 +86,15 @@ description: >
   Pin bumped 2026-12-14 to 5302744e (ORNL main; #196: the relaxer's force-growth abort is a setting for the catalog
   relax and NEB endpoints). Both are null here: with the abort, a branch-7 W vacancy stopped at 0.26 eV/A and the
   NEB barriers were endpoint energy gaps.
+  Pin bumped 2026-12-16 to fe4bdf7b (ORNL main; #193: optional campaign-monitor reporting for run states,
+  workflow phases and agent steps, with bounded flushing and batched HTTP posts).
   Starting model 2026-12-08 (owner): every fine-tune starts from fine-tune 1 'mh' (inputs FT_INIT and
   FT_CONTROL_INIT; docs/STARTING_MODEL_2026-12-08.md), not from branch-7 directly. All 18 fine-tune-1 models are
   kept read-only with checksums; stages/finetune.sh and finetune_ensemble.sh verify the initializer's sha256.
 
 engine:
   repo: ORNL/matsim-agents
-  commit: 5302744e8c5a879a9d399c7df9e7425a76f31e4d
+  commit: fe4bdf7b038b7f439cbf717e3c6f795cb167fe9f
   application: examples/fusion_bcc_1024/application.yaml
   workflow_config: examples/fusion_bcc_1024/campaign.yaml
   # Engine SCF-solver profile (engine PR #163, in engine.commit): mixing_beta 0.1, mixing_ndim 12. The engine writes it
