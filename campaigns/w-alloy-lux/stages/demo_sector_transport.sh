@@ -23,7 +23,23 @@ if [[ -n "${ARMOUR_JSON:-}" ]]; then
   echo "DEMO SECTOR TRANSPORT: armour ${ALLOY_ID:-branch} ${ARMOUR[1]} at ${ARMOUR[3]} g/cm3"
 fi
 
+stamp_spectrum_provenance() {
+  [[ -n "${ARMOUR_JSON:-}" && -f "${ARMOUR_JSON}" ]] || return 0
+  "${MATSIM_PY}" - "${OUT}" "${ARMOUR_JSON}" <<'PY' || return 1
+import json, os, sys, uuid
+spectrum_path, armour_path = sys.argv[1:]
+spectrum = json.load(open(spectrum_path))
+armour = json.load(open(armour_path))
+spectrum.setdefault("provenance", {})["campaign_species"] = armour["declared_species"]
+tmp = f"{spectrum_path}.{uuid.uuid4().hex}.tmp"
+with open(tmp, "w") as handle:
+    json.dump(spectrum, handle, indent=2, sort_keys=True)
+os.replace(tmp, spectrum_path)
+PY
+}
+
 if [ -f "${OUT}" ]; then
+  stamp_spectrum_provenance || { echo "FAIL: spectrum composition provenance failed"; exit 1; }
   echo "DEMO SECTOR TRANSPORT: reusing ${OUT}"; exit 0
 fi
 
@@ -63,6 +79,7 @@ fi
 
 "${MATSIM_PY}" "${SCRIPTS}/merge_spectra.py" "${SEEDS_DIR}" --out "${OUT}" > "${LOGS}/demo-sector-merge.log" 2>&1 \
   || { echo "FAIL: merge failed (see ${LOGS}/demo-sector-merge.log):"; tail -5 "${LOGS}/demo-sector-merge.log"; exit 1; }
+stamp_spectrum_provenance || { echo "FAIL: spectrum composition provenance failed"; exit 1; }
 "${MATSIM_PY}" - "${SEEDS_DIR}" "${DEMO}/armour-damage.json" <<'PY' || { echo "FAIL: armour damage summary failed"; exit 1; }
 import glob, json, statistics, sys
 rows = [json.load(open(p)) for p in sorted(glob.glob(f"{sys.argv[1]}/seed-*/transport-summary.json"))]

@@ -1079,7 +1079,7 @@ def test_al_seed_generator_makes_selected_tier_and_composition(tmp_path):
 
 def test_branch_composition_reaches_alloy_openmc_and_dft_configs(tmp_path):
     _require("ase")
-    comp = {"W": 0.594, "Ta": 0.125, "Cr": 0.094, "V": 0.094, "Hf": 0.031, "Mo": 0.062}
+    comp = {"W": 0.5, "Ta": 0.125, "Cr": 0.094, "V": 0.094, "Hf": 0.031, "Mo": 0.062, "Ti": 0.094}
     env = {**os.environ, "OUTPUT_DIR": str(tmp_path), "MATSIM_AGENTS_REPO": str(tmp_path), "MATSIM_PY": sys.executable,
            "ALLOY_COMPOSITION_JSON": json.dumps(comp)}
     env.pop("RADIATION_SPECTRUM_MODEL", None)
@@ -1098,6 +1098,8 @@ def test_branch_composition_reaches_alloy_openmc_and_dft_configs(tmp_path):
     d = tmp_path / "alloy-config"
     sector = json.loads((d / "armour.json").read_text())
     assert abs(sum(sector["composition"].values()) - 1) < 1e-9 and sector["density_g_cm3"] > 0
+    assert sector["composition"]["Ti"] > 0
+    assert sector["declared_species"] == ["W", "Ta", "Cr", "V", "Hf", "Mo", "Ti"]
     workflow = yaml.safe_load((d / "campaign-lux.yaml").read_text())
     assert set(workflow["magnetism"]["elements"]) == {"Cr"}
     for composition in ({"W": 0.98, "Ta": 0.02}, {"W": 1.0}):

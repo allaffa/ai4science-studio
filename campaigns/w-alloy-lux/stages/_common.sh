@@ -97,7 +97,9 @@ for layer in t["model"]["layers"]:
         layer["components"][0]["composition"] = frac
         density = layer["components"][0]["density_g_cm3"]
 publish(os.path.join(os.path.dirname(out), "radiation-transport.yaml"), lambda h: yaml.safe_dump(t, h, sort_keys=False))
-publish(os.path.join(os.path.dirname(out), "armour.json"), lambda h: json.dump({"composition": frac, "density_g_cm3": density}, h))
+publish(os.path.join(os.path.dirname(out), "armour.json"), lambda h: json.dump({
+    "composition": frac, "declared_species": original_species, "density_g_cm3": density
+}, h))
 q = yaml.safe_load(open(engine_wf))
 parent = 2 * q["parent_supercell"]["conventional_repeats"][0] ** 3
 raw = [frac[s] * parent for s in c["species"]]
@@ -119,6 +121,40 @@ PY
   export RADIATION_TRANSPORT_CONFIG="${RADIATION_TRANSPORT_CONFIG:-${OUTPUT_DIR:-.}/alloy-config/radiation-transport.yaml}"
   export ARMOUR_JSON="${OUTPUT_DIR:-.}/alloy-config/armour.json"
   export AI4S_ENGINE_WORKFLOW_CONFIG="${OUTPUT_DIR:-.}/alloy-config/campaign-lux.yaml"
+else
+  mkdir -p "${OUTPUT_DIR:-.}/alloy-config"
+  _root_armour="${OUTPUT_DIR:-.}/alloy-config/armour.json"
+  _root_transport="${OUTPUT_DIR:-.}/alloy-config/radiation-transport.yaml"
+  "${MATSIM_PY:-python3}" -I - "${ALLOY_CONFIG}" "${STAGE_DIR}/../config/radiation-transport-lux.yaml" \
+    "${_root_armour}" "${_root_transport}" <<'PY' || exit 2
+import json, sys, uuid, yaml
+alloy_path, transport_path, armour_path, output_transport_path = sys.argv[1:]
+alloy = yaml.safe_load(open(alloy_path))
+transport = yaml.safe_load(open(transport_path))
+frac = {element: float(fraction) for element, fraction in zip(
+    alloy["species"], alloy["mc_composition"]
+) if float(fraction) > 0}
+for layer in transport["model"]["layers"]:
+    if layer["name"] == transport["model"]["tally_layer"]:
+        layer["components"][0]["composition"] = frac
+        density = layer["components"][0]["density_g_cm3"]
+        break
+else:
+    sys.exit("radiation transport has no tally layer")
+for path, dump in (
+    (armour_path, lambda h: json.dump({
+        "composition": frac, "declared_species": alloy["species"], "density_g_cm3": density
+    }, h)),
+    (output_transport_path, lambda h: yaml.safe_dump(transport, h, sort_keys=False)),
+):
+    tmp = f"{path}.{uuid.uuid4().hex}.tmp"
+    with open(tmp, "w") as handle:
+        dump(handle)
+    import os
+    os.replace(tmp, path)
+PY
+  export ARMOUR_JSON="${_root_armour}"
+  export RADIATION_TRANSPORT_CONFIG="${RADIATION_TRANSPORT_CONFIG:-${_root_transport}}"
 fi
 export ALLOY_CONFIG
 LUX_DIR="$(CDPATH= cd -P -- "${STAGE_DIR}/../deployments-lux" && pwd -P)"
