@@ -27,6 +27,26 @@ def _table(rows) -> None:
         print(f"{sid:<{width}}  {stage_state:<22}  {note}")
 
 
+def _uq_initial_moments(atoms) -> None:
+    """Preserve QE magnetic starts as ASE moments without discarding DFT reference results."""
+    import numpy as np
+
+    if "initial_magmoms" in atoms.arrays:
+        return
+    calculator = atoms.calc
+    results = dict(calculator.results) if calculator is not None else {}
+    if "qe_start_mag" in atoms.arrays:
+        atoms.set_initial_magnetic_moments(np.asarray(atoms.arrays["qe_start_mag"]))
+    elif "Cr" in atoms.get_chemical_symbols():
+        atoms.set_initial_magnetic_moments(np.zeros(len(atoms)))
+    else:
+        return
+    if results:
+        from ase.calculators.singlepoint import SinglePointCalculator
+
+        atoms.calc = SinglePointCalculator(atoms, **results)
+
+
 def _uq_scores_errors(campaign: graph.Campaign, models: list[Path], labels: Path, evidence_path=None):
     """Ensemble disagreement and primary-model force MAE on labelled frames (engine scorer, as AL acquisition)."""
     import numpy as np
@@ -46,6 +66,8 @@ def _uq_scores_errors(campaign: graph.Campaign, models: list[Path], labels: Path
                  checkpoint=os.environ.get("AL_CHECKPOINT", "ft_model.pk"), hydragnn_root=os.environ["HYDRAGNN_DIR"])
     calcs = build_ensemble(block)
     frames = read(labels, index=":")
+    for frame in frames:
+        _uq_initial_moments(frame)
     cands = [Candidate(candidate_id=str(i), atoms=a, seed_path="", md_step=0) for i, a in enumerate(frames)]
     scores = score_ensemble(cands, calcs)
     errors = []

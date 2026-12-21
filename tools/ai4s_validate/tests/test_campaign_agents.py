@@ -1161,6 +1161,22 @@ class HPOAssessTest(unittest.TestCase):
 
 
 class UQCalibrationTest(unittest.TestCase):
+    def test_uq_preserves_qe_starting_moments_in_memory(self):
+        import numpy as np
+        from ase import Atoms
+        from campaign_agents.__main__ import _uq_initial_moments
+
+        magnetic = Atoms("CrW")
+        magnetic.new_array("qe_start_mag", np.array([0.1, 0.0]))
+        from ase.calculators.singlepoint import SinglePointCalculator
+        magnetic.calc = SinglePointCalculator(magnetic, forces=np.ones((2, 3)))
+        _uq_initial_moments(magnetic)
+        self.assertTrue(np.allclose(magnetic.arrays["initial_magmoms"], [0.1, 0.0]))
+        self.assertTrue(np.allclose(magnetic.get_forces(), np.ones((2, 3))))
+        nonmagnetic = Atoms("Cr")
+        _uq_initial_moments(nonmagnetic)
+        self.assertTrue(np.allclose(nonmagnetic.arrays["initial_magmoms"], [0.0]))
+
     def test_calibration_retains_structure_statistics(self):
         import numpy as np
         from ase import Atoms
