@@ -58,6 +58,8 @@ def test_clean_seed1_recipe_arguments(tmp_path):
                                       "--early-stopping-patience", "0"])
     assert capped[capped.index("--epochs") + 1] == "150"
     assert capped[capped.index("--early-stopping-patience") + 1] == "12"
+    continuation = module.recipe_arguments(["--dataset", str(dataset), "--lr", "3e-6"])
+    assert continuation[continuation.index("--lr") + 1] == "3e-6"
 
 
 def test_clean_seed1_campaign_default():

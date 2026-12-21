@@ -14,11 +14,13 @@ def recipe_arguments(arguments):
     for option, value in options.items():
         if option not in arguments:
             arguments.extend((option, value))
-    for option, value in (('--epochs', '150'), ('--early-stopping-patience', '12'), ('--lr', '1e-5')):
+    for option, value in (('--epochs', '150'), ('--early-stopping-patience', '12')):
         if option in arguments:
             arguments[arguments.index(option) + 1] = value
         else:
             arguments.extend((option, value))
+    if '--lr' not in arguments:
+        arguments.extend(('--lr', '1e-5'))
     for option, value in (('--energy-weight', '1'), ('--force-weight', '1'),
                           ('--shear-stress-weight', '3')):
         if option in arguments:
