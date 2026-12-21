@@ -110,6 +110,9 @@ def test_finetune_rejects_control_before_launch():
     assert "CONTROL_INIT" not in stage
     monitor = (CAMP / "stages/monitor_finetune.sh").read_text()
     assert 'FT_LR="${FT_LR:-1e-5}"' in monitor
+    assert 'recipe_dir="${WALLOY_STAGE_DIR:-' in monitor
+    assert "WALLOY_STAGE_DIR=${STAGE_DIR}" in stage
+    assert "WALLOY_STAGE_DIR=${STAGE_DIR}" in (CAMP / "stages/finetune_ensemble.sh").read_text()
 
 
 def _phase_study_module(name):

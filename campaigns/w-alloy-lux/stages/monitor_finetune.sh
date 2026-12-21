@@ -7,7 +7,9 @@ unset FT_CONTROL_INIT
 export WALLOY_REAL_PY="${MATSIM_PY:-${MATSIM_AGENTS_REPO:?}/.venv/bin/python}"
 export WALLOY_RECIPE_INIT="${FT_INIT:-}"
 export WALLOY_RECIPE_METADATA="${WALLOY_RECIPE_METADATA:-${FT_INIT:-}}"
-export MATSIM_PY="$(dirname "${BASH_SOURCE[0]}")/recipe_python.sh"
+recipe_dir="${WALLOY_STAGE_DIR:-$(dirname "${BASH_SOURCE[0]}")}"
+[[ -x "${recipe_dir}/recipe_python.sh" ]] || { echo "FAIL: recipe_python.sh missing under ${recipe_dir}" >&2; exit 2; }
+export MATSIM_PY="${recipe_dir}/recipe_python.sh"
 # Same epoch ceiling and early stopping as the walloy-20261217-clean campaign.
 # 3e-5 raised train and validation loss from epoch 1 in every r4 branch.
 export FT_EPOCHS=150 FT_LR="${FT_LR:-1e-5}" FT_BATCH="${FT_BATCH:-8}"
