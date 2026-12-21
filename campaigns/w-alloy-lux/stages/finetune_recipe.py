@@ -14,7 +14,10 @@ def recipe_arguments(arguments):
     for option, value in options.items():
         if option not in arguments:
             arguments.extend((option, value))
+    is_hpo = os.environ.get('WALLOY_HPO') == '1'
     for option, value in (('--epochs', '150'), ('--early-stopping-patience', '12')):
+        if is_hpo and option in arguments:
+            continue
         if option in arguments:
             arguments[arguments.index(option) + 1] = value
         else:
@@ -23,6 +26,8 @@ def recipe_arguments(arguments):
         arguments.extend(('--lr', '1e-5'))
     for option, value in (('--energy-weight', '1'), ('--force-weight', '1'),
                           ('--shear-stress-weight', '3')):
+        if is_hpo and option in arguments:
+            continue
         if option in arguments:
             arguments[arguments.index(option) + 1] = value
         else:

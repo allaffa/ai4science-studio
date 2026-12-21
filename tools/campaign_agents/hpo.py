@@ -63,7 +63,7 @@ class HPO:
         self.trials = search.Trials(self.root / "trials.jsonl")
         self.output_dir, self.data_dir, self.init = output_dir, data_dir, init
         self.engine_root = Path(engine_root or os.environ.get("MATSIM_AGENTS_REPO", "."))
-        self.job = self.engine_root / "deployments" / "lux" / "jobs" / "job-hydragnn-formation-ft-lux.sh"
+        self.job = self.campaign_dir / "stages" / "monitor_finetune.sh"
 
     def next_batch(self, *, campaign_data: dict | None, use_llm: bool, seed: int = 0) -> list[dict]:
         batch = self._with_baseline(self._next_batch(campaign_data=campaign_data, use_llm=use_llm, seed=seed))
@@ -153,7 +153,9 @@ class HPO:
                    f"--gpus-per-node={os.environ.get('GPUS_PER_NODE', '8')}", "-J", f"{os.environ.get('SLURM_JOB_PREFIX', 'walloy')}-hpo-{first}",
                    "-o", str(self.root / "%x-%j.out"), "-e", str(self.root / "%x-%j.err"),
                    "--export", ",".join([
-                       "ALL", f"PROJECT_ROOT={self.engine_root}", f"FT_DATA={self.data_dir}", f"FT_INIT={self.init}",
+                       "ALL", f"PROJECT_ROOT={self.engine_root}", f"MATSIM_AGENTS_REPO={self.engine_root}",
+                       f"WALLOY_STAGE_DIR={self.campaign_dir / 'stages'}", "WALLOY_HPO=1",
+                       f"WALLOY_RECIPE_METADATA={self.init}", f"FT_DATA={self.data_dir}", f"FT_INIT={self.init}",
                        f"FT_OUT={self.root / 'models'}", f"FT_VARIANT_ENV_DIR={envs}", "FT_SKIP_EVAL=1",
                        f"FT_VARIANTS={variants}", "FT_MAGNETIC_ELEMENTS=Cr", "FT_READOUT=node_sum",
                        f"MATSIM_MAX_NODE_HOURS={NODE_HOURS_PER_JOB:g}",

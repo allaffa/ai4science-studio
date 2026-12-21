@@ -805,6 +805,10 @@ class GpuWrapperOptInTest(unittest.TestCase):
         off = self._submit_cmd({"BUDGET_RESERVED": "1"})
         self.assertFalse(any(c.endswith("gpu_telemetry_job.sh") for c in off))
         self.assertEqual(off[-1], str(hpo.HPO(CAMP, Path("/tmp/x"), Path("/tmp/x/d"), Path("/tmp/x/i")).job))
+        self.assertTrue(off[-1].endswith("campaigns/w-alloy-lux/stages/monitor_finetune.sh"))
+        exports = off[off.index("--export") + 1]
+        self.assertIn("WALLOY_HPO=1", exports)
+        self.assertIn("WALLOY_STAGE_DIR=", exports)
         on = self._submit_cmd({"BUDGET_RESERVED": "1", "AI4S_GPU_WRAPPER": "1"})
         self.assertEqual(on[-2].rsplit("/", 1)[-1], "gpu_telemetry_job.sh")
 
