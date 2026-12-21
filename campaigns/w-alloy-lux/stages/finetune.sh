@@ -37,8 +37,39 @@ for f in "${BUILDER}" "${JOB}" src/matsim_agents/backends/mlip/training/finetune
   [[ -f "${f}" ]] || { echo "BLOCKED: engine checkout has no ${f}; the pin must include engine #101/#144" >&2; exit 6; }
 done
 if [[ "${FT_PREBUILT_DATA:-0}" == 1 && -n "${FT_DATA:-}" ]]; then
-  # Cycle 1: a prebuilt moment-head training set (the starting model's), no label round to build from.
-  [[ -f "${FT_DATA}/train.extxyz" && -f "${FT_DATA}/summary.json" ]] || { echo "FAIL: FT_DATA=${FT_DATA} has no train.extxyz/summary.json" >&2; exit 3; }
+  # Cycle 1: the immutable full corpus, not the subset from a single round-0 manifest.
+  [[ -f "${FT_DATA}/train.extxyz" && -f "${FT_DATA}/validation.extxyz" \
+     && -f "${FT_DATA}/train.extxyz.manifest.json" && -f "${FT_DATA}/validation.extxyz.manifest.json" ]] || {
+    echo "FAIL: FT_DATA=${FT_DATA} is not a complete canonical training corpus" >&2; exit 3;
+  }
+  "${MATSIM_PY}" -I - "${FT_DATA}" "${ALLOY_CONFIG}" "${OUTPUT_DIR}/corpus-inventory.json" <<'PY' || exit 3
+import hashlib, json, os, pathlib, sys, yaml
+from ase.io import read
+root, alloy_path, output = map(pathlib.Path, sys.argv[1:])
+expected = set(yaml.safe_load(alloy_path.read_text())["species"])
+record = {"source": str(root.resolve()), "schema": "matsim-training-corpus/1", "splits": {}}
+for split in ("train", "validation"):
+    data = root / f"{split}.extxyz"
+    manifest_path = root / f"{split}.extxyz.manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    digest = hashlib.sha256(data.read_bytes()).hexdigest()
+    if manifest.get("sha256") != digest:
+        sys.exit(f"{manifest_path}: corpus hash mismatch")
+    frames = read(data, index=":")
+    elements = sorted({symbol for frame in frames for symbol in frame.get_chemical_symbols()})
+    record["splits"][split] = {"path": str(data.resolve()), "sha256": digest,
+                                "frames": len(frames), "elements": elements,
+                                "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest()}
+observed = {element for split in record["splits"].values() for element in split["elements"]}
+missing = sorted(expected - observed)
+if missing:
+    sys.exit(f"canonical corpus lacks campaign species: {missing}")
+record["campaign_species"] = sorted(expected)
+output.parent.mkdir(parents=True, exist_ok=True)
+tmp = output.with_suffix(output.suffix + f".{os.getpid()}.tmp")
+tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+os.replace(tmp, output)
+PY
   mkdir -p "${OUTPUT_DIR}/finetune"
   [[ -e "${OUTPUT_DIR}/finetune/data" ]] || ln -s "$(realpath "${FT_DATA}")" "${OUTPUT_DIR}/finetune/data"
   FT_ROUNDS="${FT_DATA}"

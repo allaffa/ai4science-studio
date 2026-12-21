@@ -89,14 +89,21 @@ def run_stage(campaign_yaml: Path, sid: str, *, output_dir: Path, execute: bool,
         starting = dict(starting_labelled=Path(campaign_input(campaign_yaml.parent, "MATSIM_ROUND0_LABELLED")),
                         starting_manifest=Path(campaign_input(campaign_yaml.parent, "MATSIM_ROUND0_MANIFEST")))
         if sid in TRAINING_STAGES:
-            # cycle-start: start + earlier cycles; branch_update: + own labels; pooled: + every branch this cycle
+            # cycle-start: use the immutable full corpus, then add frozen earlier AL cycles.
             through = cycle - 1 if sid == "finetune" else cycle
             branch = events._where(Path(output_dir)).get("branch") if sid == "branch_update" else None
             view = "pooled" if sid == "pooled_base_model" else f"{events._where(Path(output_dir)).get('branch', 'campaign')}-{sid}"
-            env["FT_ROUNDS"] = " ".join(pool.training_rounds(root, max(0, through), current_branch=branch,
-                                                             view=view, **starting))
+            if sid == "finetune" and cycle == 1:
+                env["FT_DATA"] = os.environ.get(
+                    "MATSIM_FT_DATA", campaign_input(campaign_yaml.parent, "MATSIM_FT_DATA")
+                )
+                env["FT_PREBUILT_DATA"] = "1"
+                env["FT_ROUNDS"] = ""
+            else:
+                env["FT_ROUNDS"] = " ".join(pool.training_rounds(root, max(0, through), current_branch=branch,
+                                                                 view=view, **starting))
+                env["FT_VALIDATION_SETS"] = "pool-validation"
             env["FT_QE_CONFIGS"] = campaign_input(campaign_yaml.parent, "MATSIM_QE_CONFIG")
-            env["FT_VALIDATION_SETS"] = "pool-validation"
             env["FT_INIT"] = init or campaign_start_model(campaign_yaml.parent)
             if execute:
                 env["BUDGET_RESERVED"] = "1"
@@ -104,7 +111,10 @@ def run_stage(campaign_yaml: Path, sid: str, *, output_dir: Path, execute: bool,
         own = Path(output_dir) / "branch-update/finetune/handoff.env"
         if sid == "finetune_ensemble":
             env["FT_DATA"] = str(Path(output_dir) / "finetune/data")
-            env["FT_INIT"] = init or campaign_start_model(campaign_yaml.parent)
+            env["FT_INIT"] = os.environ.get(
+                "MATSIM_ENSEMBLE_INIT", campaign_input(campaign_yaml.parent, "MATSIM_ENSEMBLE_INIT")
+            )
+            env["WALLOY_RECIPE_METADATA"] = campaign_start_model(campaign_yaml.parent)
             if own.is_file():
                 env["FT_DATA"] = str(Path(output_dir) / "branch-update/finetune/data")
         if sid in {"hpo", "mlip_qualification"} and own.is_file():

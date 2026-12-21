@@ -63,12 +63,40 @@ def test_clean_seed1_recipe_arguments(tmp_path):
 def test_clean_seed1_campaign_default():
     campaign = yaml.safe_load((CAMP / "campaign.yaml").read_text())
     assert campaign["inputs"]["FT_INIT"]["default"].endswith("full-train-20261218-clean-e300/f-sd3-pm-s1/model")
+    assert campaign["inputs"]["MATSIM_ENSEMBLE_INIT"]["default"].endswith("multidataset_hpo-BEST6-fp64")
     assert campaign["inputs"]["MATSIM_FT_DATA"]["default"].endswith("full-train-20261218-clean/data")
     assert "FT_CONTROL_INIT" not in campaign["inputs"]
     recipe = (CAMP / "stages" / "finetune_recipe.py").read_text()
     monitor = (CAMP / "stages" / "monitor_finetune.sh").read_text()
     assert "WALLOY_RECIPE_METADATA" in recipe and monitor
     assert "WALLOY_RECIPE_INIT" in recipe
+
+
+def test_launcher_uses_full_corpus_and_pretraining_initializer(tmp_path):
+    from unittest.mock import patch
+    from campaign_agents import events, launch
+
+    captured = []
+
+    def run(cmd, **kwargs):
+        captured.append(kwargs["env"])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    output = tmp_path / "cycle-001" / "campaign" / "run"
+    output.mkdir(parents=True)
+    with patch.object(events, "_where", return_value={"cycle": 1, "branch": None}), \
+         patch.object(launch, "subprocess") as launcher_subprocess, \
+         patch.object(launch.subprocess, "run", side_effect=run):
+        launcher_subprocess.run.side_effect = run
+        launch.run_stage(CAMP / "campaign.yaml", "finetune", output_dir=output,
+                         execute=False, log_dir=tmp_path / "logs")
+        launch.run_stage(CAMP / "campaign.yaml", "finetune_ensemble", output_dir=output,
+                         execute=False, log_dir=tmp_path / "logs")
+    assert captured[0]["FT_PREBUILT_DATA"] == "1"
+    assert captured[0]["FT_DATA"].endswith("full-train-20261218-clean/data")
+    assert captured[0]["FT_ROUNDS"] == ""
+    assert captured[1]["FT_INIT"].endswith("multidataset_hpo-BEST6-fp64")
+    assert captured[1]["WALLOY_RECIPE_METADATA"].endswith("f-sd3-pm-s1/model")
 
 
 def test_finetune_rejects_control_before_launch():

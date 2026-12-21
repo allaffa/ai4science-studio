@@ -251,12 +251,17 @@ inputs:
     type: path
     required: false
     default: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean-e300/f-sd3-pm-s1/model
-    description: "Owner-selected clean seed 1, best epoch 126. Branch-7 node-sum, predicted moments, deviatoric stress weight 3. Initializer and inference default for future runs; qualification remains required."
+    description: "Owner-selected clean seed 1, best epoch 126. Branch-7 node-sum, predicted moments, deviatoric stress weight 3. Inference default for future runs; qualification remains required."
+  MATSIM_ENSEMBLE_INIT:
+    type: path
+    required: true
+    default: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+    description: "Pre-finetune BEST6 branch-7 initializer for independently seeded AL ensemble members. Full-corpus training determines each member; the converged FT_INIT checkpoint is used for inference and normalization metadata, not as the ensemble starting state."
   MATSIM_FT_DATA:
     type: path
     required: false
     default: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data
-    description: "Clean seed-1 training/reference dataset, including Ti. Used for reference moments and prebuilt fine-tuning; excludes the rejected stress label and isolated-atom numerical failures."
+    description: "Immutable canonical corpus assembled from all converged round-0, complementary Ti/defect/gas/HEA/elastic, and cycle-1 campaigns. Includes Ti and all seven campaign species; stage finetune verifies hashes and coverage before use."
   MATSIM_QE_CONFIG:
     type: path
     required: true
