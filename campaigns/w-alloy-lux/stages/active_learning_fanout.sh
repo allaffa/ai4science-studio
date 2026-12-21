@@ -30,6 +30,20 @@ al_device_preflight() (
   "${MATSIM_PY}" "${PROJECT_ROOT}/deployments/common/qualify_torch_pyg_device.py" --device cuda --output "${output}"
 )
 
+al_uq_preflight() {
+  local models=() index=0 model_var
+  while :; do
+    model_var="AL_MODEL_${index}"
+    [[ -n "${!model_var:-}" ]] || break
+    models+=("${!model_var}")
+    ((index += 1))
+  done
+  (( ${#models[@]} >= 2 )) || { echo "BLOCKED: AL ensemble requires at least two AL_MODEL_N paths" >&2; return 7; }
+  PYTHONPATH="${STAGE_DIR}/../../../tools${PYTHONPATH:+:${PYTHONPATH}}" \
+    "${MATSIM_PY}" -m campaign_agents uq "${CAMPAIGN}" gate --models "${models[@]}" \
+    --output-dir "${OUTPUT_DIR}"
+}
+
 FANOUT="${OUTPUT_DIR}/active-learning-fanout"
 PLANNER="${STAGE_DIR}/active_learning_fanout.py"
 CAMPAIGN="${STAGE_DIR}/../campaign.yaml"
@@ -55,6 +69,7 @@ case "${MODE}" in
     ;;
   submit)
     al_runtime_preflight || { echo "BLOCKED: AL dependency preflight failed; no pilots submitted" >&2; exit 7; }
+    al_uq_preflight || { echo "BLOCKED: AL ensemble UQ gate failed; no pilots submitted" >&2; exit 7; }
     [[ -f "${FANOUT}/fanout-plan.json" ]] || "${MATSIM_PY}" "${PLANNER}" "${CAMPAIGN}" "${ALLOY}" "${FANOUT}" --generate
     # Shard agents run beside the pilots, not before them: a shard without cap.json uses the planned pyramid.
     mkdir -p "${OUTPUT_DIR}/logs"

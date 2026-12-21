@@ -65,6 +65,10 @@ def test_clean_seed1_campaign_default():
     assert campaign["inputs"]["FT_INIT"]["default"].endswith("full-train-20261218-clean-e300/f-sd3-pm-s1/model")
     assert campaign["inputs"]["MATSIM_FT_DATA"]["default"].endswith("full-train-20261218-clean/data")
     assert "FT_CONTROL_INIT" not in campaign["inputs"]
+    recipe = (CAMP / "stages" / "finetune_recipe.py").read_text()
+    monitor = (CAMP / "stages" / "monitor_finetune.sh").read_text()
+    assert "WALLOY_RECIPE_METADATA" in recipe and monitor
+    assert "WALLOY_RECIPE_INIT" in recipe
 
 
 def test_finetune_rejects_control_before_launch():
@@ -76,6 +80,8 @@ def test_finetune_rejects_control_before_launch():
     stage = (CAMP / "stages/finetune.sh").read_text()
     assert 'VARIANTS="${FT_VARIANTS:-mag:${FT_STRESS_WEIGHT}:2}"' in stage
     assert "CONTROL_INIT" not in stage
+    monitor = (CAMP / "stages/monitor_finetune.sh").read_text()
+    assert 'FT_LR="${FT_LR:-1e-5}"' in monitor
 
 
 def _phase_study_module(name):
@@ -1421,6 +1427,8 @@ def test_coordinator_execute_flags_reach_the_fanout_and_hpo():
     fan = (CAMP / "stages" / "active_learning_fanout.sh").read_text()
     assert '"${AL_RUN:-0}" == 1 ]] && MODE=submit' in fan
     assert "--pilot-pools" in fan and "AL_PILOTS" not in fan
+    assert "al_uq_preflight" in fan and "no pilots submitted" in fan
+    assert "campaign_agents uq" in fan and " gate --models" in fan
     hpo_sh = (CAMP / "stages" / "hpo.sh").read_text()
     assert '"${RUN:-0}" != 1 ]] && HPO_MODE=plan' in hpo_sh
 

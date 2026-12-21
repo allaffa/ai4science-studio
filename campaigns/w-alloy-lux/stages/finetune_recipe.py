@@ -42,7 +42,8 @@ def main(arguments=None):
 
     arguments = recipe_arguments(sys.argv[1:] if arguments is None else arguments)
     initializer = Path(os.environ.get('WALLOY_RECIPE_INIT') or arguments[arguments.index('--gfm-logdir') + 1])
-    metadata = json.loads((initializer / 'newhead.json').read_text())
+    metadata_dir = Path(os.environ.get('WALLOY_RECIPE_METADATA') or initializer)
+    metadata = json.loads((metadata_dir / 'newhead.json').read_text())
     trainer._target_scales = lambda graphs: (metadata['f_scale'], metadata['e_scale'])
     trainer._stress_scale = lambda graphs: metadata['s_scale']
     trainer._shear_stress_scale = lambda graphs: metadata['sd_scale']
