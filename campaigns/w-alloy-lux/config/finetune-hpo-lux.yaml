@@ -3,7 +3,7 @@
 # Defaults are the current campaign settings (the baseline trial). Ranges are the agent's bounds, not physics.
 # Trials are scored per term (hpo.py docstring): the weights below change the total loss's scale, not the score.
 search:
-  lr:            {kind: log,   low: 1.0e-6, high: 1.0e-3, default: 3.0e-5}   # engine default since #171 (1e-4 diverged on round 0)
+  lr:            {kind: log,   low: 1.0e-6, high: 1.0e-3, default: 1.0e-5}   # m3 full-corpus baseline; 3e-5 is searched but not assumed
   epochs:        {kind: int,   low: 20,     high: 200,    default: 150}      # engine default since #171; a ceiling since #179 (early stop after 12 flat epochs)
   batch_size:    {kind: choice, choices: [4, 8, 16],      default: 8}        # 16: GPU memory not measured
   stress_weight: {kind: log,   low: 0.1,    high: 10.0,   default: 1.0}      # owner rule 1.0 is the baseline

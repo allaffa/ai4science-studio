@@ -1464,6 +1464,9 @@ def test_coordinator_execute_flags_reach_the_fanout_and_hpo():
     assert "campaign_agents uq" in fan and " gate --models" in fan
     hpo_sh = (CAMP / "stages" / "hpo.sh").read_text()
     assert '"${RUN:-0}" != 1 ]] && HPO_MODE=plan' in hpo_sh
+    assert '"${CMD[@]}" plan "${OPTS[@]}"' in hpo_sh
+    hpo_space = yaml.safe_load((CAMP / "config" / "finetune-hpo-lux.yaml").read_text())
+    assert hpo_space["search"]["lr"]["default"] == 1e-5
 
 
 def test_driver_stops_instead_of_requeueing_forever():

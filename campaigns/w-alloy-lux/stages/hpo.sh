@@ -12,12 +12,13 @@ INIT="${FT_INIT:-${MATSIM_HYDRAGNN_LOGDIR:-}}"
 [[ -n "${INIT}" && -f "${INIT}/ft_model.pk" ]] || { echo "BLOCKED: HPO initializer missing: ${INIT:-unset}" >&2; exit 3; }
 
 export PYTHONPATH="${STAGE_DIR}/../../../tools${PYTHONPATH:+:${PYTHONPATH}}"
-CMD=("${MATSIM_PY}" -m campaign_agents hpo "${STAGE_DIR}/../campaign.yaml" --output-dir "${OUTPUT_DIR}" --data "${DATA}" --init "${INIT}")
+CMD=("${MATSIM_PY}" -m campaign_agents hpo "${STAGE_DIR}/../campaign.yaml")
+OPTS=(--output-dir "${OUTPUT_DIR}" --data "${DATA}" --init "${INIT}")
 case "${HPO_MODE:-submit}" in
-  plan) exec "${CMD[@]}" plan ;;
-  submit) exec "${CMD[@]}" submit ;;
-  collect) exec "${CMD[@]}" collect ;;
-  reruns) exec "${CMD[@]}" reruns ;;
-  best) exec "${CMD[@]}" best ;;
+  plan) exec "${CMD[@]}" plan "${OPTS[@]}" ;;
+  submit) exec "${CMD[@]}" submit "${OPTS[@]}" ;;
+  collect) exec "${CMD[@]}" collect "${OPTS[@]}" ;;
+  reruns) exec "${CMD[@]}" reruns "${OPTS[@]}" ;;
+  best) exec "${CMD[@]}" best "${OPTS[@]}" ;;
   *) echo "FAIL: HPO_MODE must be plan, submit, collect, reruns, or best" >&2; exit 2 ;;
 esac
