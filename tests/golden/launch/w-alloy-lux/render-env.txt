@@ -1,5 +1,6 @@
 if [ -z "${AI4S_SCF_PROFILE:-}" ]; then export AI4S_SCF_PROFILE=hard-metal-conservative; fi
 if [ -z "${FT_INIT:-}" ]; then export FT_INIT=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean-e300/f-sd3-pm-s1/model; fi
+if [ -z "${MATSIM_ENSEMBLE_INIT:-}" ]; then export MATSIM_ENSEMBLE_INIT=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64; fi
 if [ -z "${MATSIM_FT_DATA:-}" ]; then export MATSIM_FT_DATA=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data; fi
 if [ -z "${MATSIM_LLM_MODEL:-}" ]; then export MATSIM_LLM_MODEL=claude-opus-5-5@amazon; fi
 if [ -z "${MATSIM_LLM_PROVIDER:-}" ]; then export MATSIM_LLM_PROVIDER=mag; fi

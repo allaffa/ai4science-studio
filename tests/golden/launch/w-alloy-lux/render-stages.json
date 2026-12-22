@@ -100,6 +100,7 @@
             "dft"
         ],
         "compute": true,
+        "mode": "login",
         "needs_approval": true,
         "outside_envelope": true,
         "node_hours": 84,
@@ -125,7 +126,7 @@
         "compute": true,
         "needs_approval": false,
         "outside_envelope": false,
-        "node_hours": 37.5,
+        "node_hours": 36,
         "slurm_jobs": 4,
         "mode": "wrapper"
     },
@@ -163,7 +164,7 @@
         "mlip_backend": "hydragnn",
         "compute": true,
         "needs_approval": true,
-        "node_hours": 0.5,
+        "node_hours": 2,
         "script": "campaigns/w-alloy-lux/stages/finetune.sh",
         "mode": "login"
     },
@@ -181,7 +182,7 @@
         "mlip_backend": "hydragnn",
         "compute": true,
         "needs_approval": true,
-        "node_hours": 0.5,
+        "node_hours": 8,
         "script": "campaigns/w-alloy-lux/stages/finetune_ensemble.sh",
         "mode": "login"
     },

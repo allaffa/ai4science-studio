@@ -19,6 +19,7 @@ env MATSIM_MAG_BASE_URL=https://mag.genesis.americansciencecloud.org/v1  [bindin
 env MATSIM_VLLM_MAX_TOKENS=32768  [binding:claude-opus-amazon]
 env MATSIM_PSEUDO_DIR=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/pslibrary-1.0.0-pbe-paw  [campaign-default]
 env FT_INIT=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean-e300/f-sd3-pm-s1/model  [campaign-default]
+env MATSIM_ENSEMBLE_INIT=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64  [campaign-default]
 env MATSIM_FT_DATA=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data  [campaign-default]
 env MATSIM_QE_CONFIG=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0/jobs/qe-gpu-463663.yaml  [campaign-default]
 env MATSIM_ROUND0_LABELLED=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/snapshots/labelled-20261208.extxyz  [campaign-default]
