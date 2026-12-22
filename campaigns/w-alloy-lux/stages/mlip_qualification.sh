@@ -8,6 +8,9 @@
 # phonons, stress-energy consistency. With MATSIM_HYDRAGNN_GATE=1 it also needs the HydraGNN
 # extensivity gate. The limits are engine physics; Studio only selects the model and the crystals.
 #
+# MATSIM_HOT_FRAMES (optional): DFT-labelled MD snapshots with temperature_K, of compositions in neither the training
+# nor the validation set of MATSIM_FT_DATA. Force, pressure, lattice and MD-stability limits then apply too.
+#
 # Default: print the commands (plan). RUN=1 evaluates (CPU, fp64; about 1-2 h per crystal with QHA) and
 # exits 1 if the model does not qualify. Needs MATSIM_HYDRAGNN_LOGDIR. CRYSTALS overrides the list.
 # Exit 3: the engine checkout predates the gate (the pin must include mlip_qualification_gate.py).
@@ -19,6 +22,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 require_engine_pin
 GATE_PY=scripts/diagnostics/mlip_qualification_gate.py
 EVAL_PY=scripts/diagnostics/mlip_physics_eval.py
+HOT_PY=scripts/diagnostics/mlip_hot_eval.py
 REF=benchmarks/refractory_physics/pbe.yaml
 for f in "${GATE_PY}" "${EVAL_PY}" "${REF}" benchmarks/refractory_physics/gate.yaml; do
   [[ -f "${f}" ]] || { echo "engine checkout has no ${f}; this stage needs an engine pin that includes the qualification gate" >&2; exit 3; }
@@ -60,11 +64,19 @@ if [[ "${MATSIM_HYDRAGNN_GATE:-0}" == 1 ]]; then
     # hcp c/a (the field after A) goes to the gate too, so both evaluate the same cell; gates without
     # --c-over-a (before engine #153) cannot build hcp cells at all.
     coa=""; [[ "${lat}" == hcp && "${rest%%:*}" =~ ^[0-9.]+$ ]] && grep -q -- '"--c-over-a"' scripts/diagnostics/hydragnn_extensivity_gate.py && coa="${rest%%:*}"
-    ext_cmds+=("${MATSIM_PY} scripts/diagnostics/hydragnn_extensivity_gate.py --logdir ${LOGDIR} --element ${el} --lattice ${lat} --a ${a} ${coa:+--c-over-a ${coa} }${mag:+--magnetic ${mag} }${MATSIM_HYDRAGNN_TEST_SPLIT:+--test-split ${MATSIM_HYDRAGNN_TEST_SPLIT} }--out ${DEST}/extensivity-${el}.json")
+    ext_cmds+=("${MATSIM_PY} scripts/diagnostics/hydragnn_extensivity_gate.py --mlip-config ${DEST}/mlip-eval.yaml --element ${el} --lattice ${lat} --a ${a} ${coa:+--c-over-a ${coa} }${mag:+--magnetic ${mag} }${MATSIM_HYDRAGNN_TEST_SPLIT:+--test-split ${MATSIM_HYDRAGNN_TEST_SPLIT} }--out ${DEST}/extensivity-${el}.json")
   done
   ext=(--extensivity "${DEST}/extensivity-W.json")
 fi
-gate_cmd=("${MATSIM_PY}" "${GATE_PY}" --physics-eval "${DEST}/physics-eval.json" --thresholds "${PHYS_THR}" "${ext[@]}" "${els[@]}" --out "${DEST}/qualification.json")
+hot=(); hot_cmd=()
+if [[ -n "${MATSIM_HOT_FRAMES:-}" ]]; then
+  : "${MATSIM_FT_DATA:?MATSIM_HOT_FRAMES needs MATSIM_FT_DATA, to refuse compositions the model was trained on}"
+  hot_cmd=("${MATSIM_PY}" "${HOT_PY}" --mlip-config "${DEST}/mlip-eval.yaml" --frames "${MATSIM_HOT_FRAMES}"
+    --training-dataset "${MATSIM_FT_DATA}/train.extxyz" --training-dataset "${MATSIM_FT_DATA}/validation.extxyz"
+    --out "${DEST}/hot-eval.json")
+  hot=(--hot-frames "${DEST}/hot-eval.json")
+fi
+gate_cmd=("${MATSIM_PY}" "${GATE_PY}" --physics-eval "${DEST}/physics-eval.json" --thresholds "${PHYS_THR}" "${ext[@]}" "${hot[@]}" "${els[@]}" --out "${DEST}/qualification.json")
 # The record ties the verdict to the SHA-256 of the model files; every MLIP stage verifies it
 # (require_qualified_model in _common.sh). Needs the engine's mlip_qualify.py and the extensivity
 # report of every crystal, so MATSIM_HYDRAGNN_GATE=1 is required for a record.
@@ -72,12 +84,13 @@ QUALIFY_PY=scripts/diagnostics/mlip_qualify.py
 record_cmd=()
 if [[ "${MATSIM_HYDRAGNN_GATE:-0}" == 1 && -f "${QUALIFY_PY}" ]]; then
   espec=(); for c in ${CRYSTALS}; do espec+=("${DEST}/extensivity-${c%%:*}.json:${c%%:*}"); done
-  record_cmd=("${MATSIM_PY}" "${QUALIFY_PY}" run --mlip-config "${DEST}/mlip-eval.yaml" --physics-thresholds "${PHYS_THR}" --physics "${DEST}/physics-eval.json" --extensivity "${espec[@]}" "${eargs[@]}" --out "${DEST}/model-qualification.json")
+  record_cmd=("${MATSIM_PY}" "${QUALIFY_PY}" run --mlip-config "${DEST}/mlip-eval.yaml" --physics-thresholds "${PHYS_THR}" --physics "${DEST}/physics-eval.json" --extensivity "${espec[@]}" "${hot[@]}" "${eargs[@]}" --out "${DEST}/model-qualification.json")
 fi
 if [[ "${RUN:-0}" != 1 ]]; then
   echo "plan (RUN=1 to execute):"
   for e in "${ext_cmds[@]}"; do echo "  ${e}"; done
   printf '  %q' "${eval_cmd[@]}"; echo
+  [[ ${#hot_cmd[@]} -gt 0 ]] && { printf '  %q' "${hot_cmd[@]}"; echo; }
   printf '  %q' "${gate_cmd[@]}"; echo
   [[ ${#record_cmd[@]} -gt 0 ]] && { printf '  %q' "${record_cmd[@]}"; echo; }
   echo "  ${STAGE_DIR}/check_vacancy_migration.py --mlip-config ${DEST}/mlip-eval.yaml --a <model W a> --out ${DEST}/vacancy-migration.json"
@@ -87,6 +100,7 @@ fi
 # The extensivity gate exits 1 on failure; record it and let the qualification gate report it.
 for e in "${ext_cmds[@]}"; do eval "${e}" 2>&1 | tee -a "${OUTPUT_DIR}/logs/extensivity-gate.log" || true; done
 "${eval_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/physics-eval.log"
+[[ ${#hot_cmd[@]} -eq 0 ]] || "${hot_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/hot-eval.log"
 "${gate_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/qualification.log"
 # Bulk properties cannot show whether a vacancy is a minimum of the model: hop one, at the model's own a.
 # A lattice constant from an unconverged relaxation leaves cell stress that keeps the endpoint forces up.

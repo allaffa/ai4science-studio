@@ -79,7 +79,7 @@ md:
   timestep_fs: 1.0
   n_steps: ${AL_MD_STEPS}
   temperature_K: ${AL_T_K}
-  thermostat: langevin
+  thermostat: npt-berendsen   # zero pressure: at the seed volume hot cells are compressed (W, 2000 K: ~9 GPa)
   sample_every: ${AL_SAMPLE_EVERY}
   dlm_spin_flip_fs: ${AL_DLM_FS}
 
