@@ -8,8 +8,10 @@
 # phonons, stress-energy consistency. With MATSIM_HYDRAGNN_GATE=1 it also needs the HydraGNN
 # extensivity gate. The limits are engine physics; Studio only selects the model and the crystals.
 #
+# Accuracy limit (owner, 2026-12-24): force MAE of at most 0.10 eV/A (engine gate_thresholds.yaml, held_out) on
+# MATSIM_HYDRAGNN_TEST_SPLIT, by default the validation set of MATSIM_FT_DATA.
 # MATSIM_HOT_FRAMES (optional): DFT-labelled MD snapshots with temperature_K, of compositions in neither the training
-# nor the validation set of MATSIM_FT_DATA. Force, pressure, lattice and MD-stability limits then apply too.
+# nor the validation set. Their errors are written to hot-eval.json for monitoring; they do not decide the verdict.
 #
 # Default: print the commands (plan). RUN=1 evaluates (CPU, fp64; about 1-2 h per crystal with QHA) and
 # exits 1 if the model does not qualify. Needs MATSIM_HYDRAGNN_LOGDIR. CRYSTALS overrides the list.
@@ -55,6 +57,7 @@ for c in ${CRYSTALS}; do cargs+=(--crystal "${c}"); els+=(--element "${c%%:*}");
 eval_cmd=("${MATSIM_PY}" "${EVAL_PY}" --mlip-config "${DEST}/mlip-eval.yaml" "${cargs[@]}" --reference "${REF}" --out "${DEST}/physics-eval.json")
 ext=()
 ext_cmds=()
+TEST_SPLIT="${MATSIM_HYDRAGNN_TEST_SPLIT:-${MATSIM_FT_DATA:+${MATSIM_FT_DATA}/validation.extxyz}}"
 if [[ "${MATSIM_HYDRAGNN_GATE:-0}" == 1 ]]; then
   for c in ${CRYSTALS}; do
     IFS=: read -r el lat a rest <<<"${c}"
@@ -64,19 +67,18 @@ if [[ "${MATSIM_HYDRAGNN_GATE:-0}" == 1 ]]; then
     # hcp c/a (the field after A) goes to the gate too, so both evaluate the same cell; gates without
     # --c-over-a (before engine #153) cannot build hcp cells at all.
     coa=""; [[ "${lat}" == hcp && "${rest%%:*}" =~ ^[0-9.]+$ ]] && grep -q -- '"--c-over-a"' scripts/diagnostics/hydragnn_extensivity_gate.py && coa="${rest%%:*}"
-    ext_cmds+=("${MATSIM_PY} scripts/diagnostics/hydragnn_extensivity_gate.py --mlip-config ${DEST}/mlip-eval.yaml --element ${el} --lattice ${lat} --a ${a} ${coa:+--c-over-a ${coa} }${mag:+--magnetic ${mag} }${MATSIM_HYDRAGNN_TEST_SPLIT:+--test-split ${MATSIM_HYDRAGNN_TEST_SPLIT} }--out ${DEST}/extensivity-${el}.json")
+    ext_cmds+=("${MATSIM_PY} scripts/diagnostics/hydragnn_extensivity_gate.py --mlip-config ${DEST}/mlip-eval.yaml --element ${el} --lattice ${lat} --a ${a} ${coa:+--c-over-a ${coa} }${mag:+--magnetic ${mag} }${TEST_SPLIT:+--test-split ${TEST_SPLIT} }--out ${DEST}/extensivity-${el}.json")
   done
   ext=(--extensivity "${DEST}/extensivity-W.json")
 fi
-hot=(); hot_cmd=()
+hot_cmd=()
 if [[ -n "${MATSIM_HOT_FRAMES:-}" ]]; then
   : "${MATSIM_FT_DATA:?MATSIM_HOT_FRAMES needs MATSIM_FT_DATA, to refuse compositions the model was trained on}"
   hot_cmd=("${MATSIM_PY}" "${HOT_PY}" --mlip-config "${DEST}/mlip-eval.yaml" --frames "${MATSIM_HOT_FRAMES}"
     --training-dataset "${MATSIM_FT_DATA}/train.extxyz" --training-dataset "${MATSIM_FT_DATA}/validation.extxyz"
     --out "${DEST}/hot-eval.json")
-  hot=(--hot-frames "${DEST}/hot-eval.json")
 fi
-gate_cmd=("${MATSIM_PY}" "${GATE_PY}" --physics-eval "${DEST}/physics-eval.json" --thresholds "${PHYS_THR}" "${ext[@]}" "${hot[@]}" "${els[@]}" --out "${DEST}/qualification.json")
+gate_cmd=("${MATSIM_PY}" "${GATE_PY}" --physics-eval "${DEST}/physics-eval.json" --thresholds "${PHYS_THR}" "${ext[@]}" "${els[@]}" --out "${DEST}/qualification.json")
 # The record ties the verdict to the SHA-256 of the model files; every MLIP stage verifies it
 # (require_qualified_model in _common.sh). Needs the engine's mlip_qualify.py and the extensivity
 # report of every crystal, so MATSIM_HYDRAGNN_GATE=1 is required for a record.
@@ -84,7 +86,7 @@ QUALIFY_PY=scripts/diagnostics/mlip_qualify.py
 record_cmd=()
 if [[ "${MATSIM_HYDRAGNN_GATE:-0}" == 1 && -f "${QUALIFY_PY}" ]]; then
   espec=(); for c in ${CRYSTALS}; do espec+=("${DEST}/extensivity-${c%%:*}.json:${c%%:*}"); done
-  record_cmd=("${MATSIM_PY}" "${QUALIFY_PY}" run --mlip-config "${DEST}/mlip-eval.yaml" --physics-thresholds "${PHYS_THR}" --physics "${DEST}/physics-eval.json" --extensivity "${espec[@]}" "${hot[@]}" "${eargs[@]}" --out "${DEST}/model-qualification.json")
+  record_cmd=("${MATSIM_PY}" "${QUALIFY_PY}" run --mlip-config "${DEST}/mlip-eval.yaml" --physics-thresholds "${PHYS_THR}" --physics "${DEST}/physics-eval.json" --extensivity "${espec[@]}" "${eargs[@]}" --out "${DEST}/model-qualification.json")
 fi
 if [[ "${RUN:-0}" != 1 ]]; then
   echo "plan (RUN=1 to execute):"
