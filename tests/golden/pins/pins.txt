@@ -2,5 +2,5 @@
 # matsim-agents owns the SCF profile; it is selected by name and is part of what a pin means for w-alloy-lux.
 e3-mlip-lux        repo=ORNL/matsim-agents     commit=b09096cf98ca353cd41fad91d5df46834c86f76e scf_profile=
 nb2o5-discovery    repo=ORNL/matsim-agents     commit=b09096cf98ca353cd41fad91d5df46834c86f76e scf_profile=
-w-alloy-lux        repo=ORNL/matsim-agents     commit=8eee590691c0a8ef60fecdcaecd37c4222f07855 scf_profile=hard-metal-conservative
+w-alloy-lux        repo=ORNL/matsim-agents     commit=366523eeb51c246b51710219c4ce01495a9524f6 scf_profile=hard-metal-conservative
 # distinct pins: 2
