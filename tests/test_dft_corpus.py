@@ -91,5 +91,81 @@ class CorpusTests(unittest.TestCase):
             self.mod.export(self.root, self.dir / "out")
 
 
+STEP = """     Self-consistent Calculation
+{scf}
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =     0.01000000    0.00000000    0.00000000
+     atom    2 type  1   force =    -0.01000000    0.00000000    0.00000000
+
+     Total force =     0.014142     Total SCF correction =     0.000001
+          total   stress  (Ry/bohr**3)                   (kbar)     P=        1.00
+   0.00000680   0.00000000   0.00000000            1.00        0.00        0.00
+   0.00000000   0.00000680   0.00000000            0.00        1.00        0.00
+   0.00000000   0.00000000   0.00000680            0.00        0.00        1.00
+"""
+DONE = "!    total energy              =    -100.00000000 Ry\n     convergence has been achieved in  9 iterations"
+HEAD = """     Program PWSCF v.7.4 starts
+     lattice parameter (alat)  =       6.0000  a.u.
+     number of atoms/cell      =            2
+     crystal axes: (cart. coord. in units of alat)
+               a(1) = (   1.000000   0.000000   0.000000 )
+               a(2) = (   0.000000   1.000000   0.000000 )
+               a(3) = (   0.000000   0.000000   1.000000 )
+     site n.     atom                  positions (alat units)
+         1           W   tau(   1) = (   0.0000000   0.0000000   0.0000000  )
+         2           W   tau(   2) = (   0.5000000   0.5000000   0.5000000  )
+"""
+
+
+def moved(x):
+    return f"CELL_PARAMETERS (angstrom)\n 3.2 0.0 0.0\n 0.0 3.2 0.0\n 0.0 0.0 3.2\n\nATOMIC_POSITIONS (angstrom)\nW 0.0 0.0 0.0\nW {x} 1.6 1.6\n"
+
+
+@unittest.skipIf(np is None, "needs ase")
+class RelaxationStepTests(CorpusTests):
+    def write_run(self, name, text):
+        d = self.dir / "round-x" / name
+        d.mkdir(parents=True)
+        (d / "pw.out").write_text(text)
+        (d / "pw.in").write_text("ecutwfc = 1.8d+02\necutrho = 2.16d+03\ndegauss = 1.0d-02\nconv_thr = 1.0d-09\nK_POINTS automatic\n 6 6 6 0 0 0\n")
+        (d / "result.json").write_text('{"qe_settings_sha256": "abc"}')
+
+    def test_steps_carry_their_own_geometry_and_a_cut_or_unconverged_step_is_left_out(self):
+        step = STEP.format(scf=DONE)
+        bad = STEP.format(scf="!    total energy = -90.0 Ry\n     convergence NOT achieved after 300 iterations: stopping")
+        self.write_run("relax/a", HEAD + step + moved(1.7) + step + moved(1.9) + bad + moved(1.8) + step[: step.index("   0.00000680")])
+        got = self.mod.relax_steps.steps(self.dir / "round-x/relax/a/pw.out")
+        self.assertEqual(len(got), 2)
+        self.assertAlmostEqual(got[0][0].cell[0, 0], 6 * 0.529177, places=4)
+        self.assertAlmostEqual(got[1][0].positions[1, 0], 1.7)
+        self.assertAlmostEqual(got[1][0].get_potential_energy(), -1360.5693, places=3)
+        self.assertAlmostEqual(got[1][0].get_stress()[0], -0.000006 * 91.8, delta=1e-4)
+
+    def test_near_copies_are_recorded_but_not_trained_on(self):
+        step = STEP.format(scf=DONE)
+        self.write_run("relax/r2-bin-W2-x-relax-nm", HEAD + step + moved(1.7) + step + moved(1.71) + step)
+        self.write_run("superseded/watchdog/r2-bin-W2-x-relax-nm.try1-5", HEAD + step + moved(1.9) + step)
+        self.write_run("relax/r2-bin-W2-y-relax-nm", HEAD + moved(1.75) + step)
+        src = {"relaxations": [{"path": str(self.dir / "round-x"), "held_out": ["r2-bin-W2-y-relax-nm"]}]}
+        (self.root / "sources.json").write_text(json.dumps(src))
+        self.mod.update(self.root)
+        self.assertEqual(sorted(self.roles().values()), ["excluded", "similar", "train", "train", "train"])
+        self.assertEqual(self.mod.status(self.root), [])
+        self.mod.update(self.root)
+        self.assertEqual(len(self.roles()), 5)
+
+    def test_a_step_close_to_a_validation_frame_is_not_trained_on(self):
+        self.write_run("relax/r2-bin-W2-x-relax-nm", HEAD + STEP.format(scf=DONE) + moved(1.71) + STEP.format(scf=DONE))
+        held = self.mod.relax_steps.steps(self.dir / "round-x/relax/r2-bin-W2-x-relax-nm/pw.out")[1][0]
+        held.positions[1, 0] -= 0.01
+        held.info["frame_id"] = "held"
+        write(self.dir / "val.extxyz", held, format="extxyz")
+        src = {"files": [{"path": str(self.dir / "val.extxyz"), "role": "validation"}], "relaxations": [{"path": str(self.dir / "round-x")}]}
+        (self.root / "sources.json").write_text(json.dumps(src))
+        self.mod.update(self.root)
+        self.assertEqual(sorted(self.roles().values()), ["excluded", "train", "validation"])
+
+
 if __name__ == "__main__":
     unittest.main()

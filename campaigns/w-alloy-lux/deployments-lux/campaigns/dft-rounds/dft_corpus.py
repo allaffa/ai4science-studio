@@ -7,10 +7,13 @@
 <corpus dir>/sources.json:
   files    [{path, role}]          labelled extxyz; role train, validation or test:<name>
   rounds   [{path, structures?, test?}]   test: a file of held-out frame ids (text, or json with a "test" list)
+  relaxations  [{path, held_out?}]        steps of <path>/relax and <path>/superseded; held_out: relax ids never trained on
   exclude  {frame id: reason}, also for a converged result that has no usable label
   ignored_rounds  {path: reason}
   extras   directory with the reference files a training set needs (linked into every export)
 ledger.json has one entry per frame: source, role and, for a frame that is not trained on, the reason.
+A relaxation step is trained on when an atom moved 0.05 A or the cell strained 0.3 % from every other trained step of
+that relaxation; the others are recorded as similar, because training on near copies is repetition.
 Every frame is used once per epoch. Owner rule (2026-12-23): entries x epochs stays below 200 per frame.
 MATSIM_AGENTS_REPO: engine checkout, for its label collector.
 """
@@ -18,6 +21,7 @@ MATSIM_AGENTS_REPO: engine checkout, for its label collector.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,8 +31,14 @@ from pathlib import Path
 
 import numpy as np
 from ase.io import read, write
+from ase.units import GPa
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import relax_steps  # noqa: E402
 
 HELD = ("validation", "test:")
+NOT_USED = {"excluded", "duplicate", "similar"}
+MAX_PRESSURE_GPA, MAX_FORCE = 100, 50  # beyond this the optimiser stepped into overlapping atoms
 
 
 def same_geometry(a, b, tol=2e-3):
@@ -152,6 +162,54 @@ def collect(r, scratch):
         return read(out, index=":") if out.stat().st_size else []
 
 
+def relaxation_steps(r):
+    """[(relax id, atoms)] of every labelled step, the closing SCF of a finished run first."""
+    root, out = Path(r["path"]), []
+    for p in sorted([*root.glob("relax/*/pw.out"), *root.glob("superseded/*/*/pw.out")]):
+        if not relax_steps.same_settings(p.parent / "pw.in"):
+            continue
+        rid = re.split(r"\.(?:try|\d{4}T)", p.parent.name)[0]
+        out += [(not m["final_scf"], rid, m["step"], a) for a, m in relax_steps.steps(p)]
+    seen, unique = set(), []
+    for _, rid, _, a in sorted(out, key=lambda x: x[:3]):
+        fid = relax_steps.step_id(rid, a)
+        if fid not in seen:
+            seen.add(fid)
+            unique.append((rid, fid, a))
+    return unique
+
+
+def add_relaxations(corpus, r):
+    settings = {json.loads(p.read_text()).get("qe_settings_sha256") for p in Path(r["path"]).glob("relax/*/result.json")} - {None}
+    if len(settings) > 1:
+        raise ValueError(f"{r['path']}: relaxations with different DFT settings")
+    kept = defaultdict(list)
+    for a in corpus.frames:
+        if "-step-" in a.info["frame_id"] and corpus.role(a) == "train":
+            kept[a.info["frame_id"].split("-step-")[0]].append(a)
+    for rid, fid, a in relaxation_steps(r):
+        if fid in corpus.ledger:
+            continue
+        a.info.update(frame_id=fid, family=rid.split("-")[1], set="2-relax-steps", mag="nm", kpts="6 6 6", dft_backend="qe",
+                      qe_settings_sha256=next(iter(settings)))
+        near = next((b for b in kept[rid] if not relax_steps.differs(b, a)), None)
+        reason = None
+        held = next((b for b in corpus.by_formula[a.get_chemical_formula()] if corpus.role(b).startswith(HELD)
+                     and a.get_chemical_symbols() == b.get_chemical_symbols() and not relax_steps.differs(b, a)), None)
+        if rid in r.get("held_out", []):
+            reason = "relaxation of a cell whose displaced frames are a test set"
+        elif held is not None:
+            reason = f"nearly the geometry of held-out frame {held.info['frame_id']}"
+        elif abs(a.get_stress()[:3].mean()) / GPa > MAX_PRESSURE_GPA or np.abs(a.get_forces()).max() > MAX_FORCE:
+            reason = "overlapping atoms in a failed optimiser step"
+        corpus.add(a, r["path"], "train", reason)
+        entry = corpus.ledger[fid]
+        if entry["role"] == "train" and near is not None:
+            entry.update(role="similar", reason=f"nearly the geometry of {near.info['frame_id']}")
+        elif entry["role"] == "train":
+            kept[rid].append(a)
+
+
 def update(root):
     src = json.loads((root / "sources.json").read_text())
     corpus = load(root)
@@ -169,6 +227,8 @@ def update(root):
         for a in sorted(frames, key=lambda a: a.info["frame_id"] not in held):
             fid = a.info["frame_id"]
             corpus.add(a, r["path"], f"test:{name}" if fid in held else "train", exclude.get(fid))
+    for r in src.get("relaxations", []):
+        add_relaxations(corpus, r)
     if len(corpus.ledger) > before or not (root / "ledger.json").exists():
         save(root, corpus)
     print(f"{len(corpus.ledger) - before} new frames, {len(corpus.ledger)} recorded:", dict(Counter(e["role"] for e in corpus.ledger.values())))
@@ -186,7 +246,11 @@ def status(root, corpus=None):
         roles = Counter(corpus.ledger[f]["role"].split(":")[0] for f in ids if f in corpus.ledger)
         lost += (gone := sorted(ids - set(corpus.ledger) - set(src.get("exclude", {}))))
         print(f"{Path(r['path']).name:26s} runs {sum(1 for _ in runs.glob('*')):5d}  converged {len(ids):5d}  {dict(roles)}" + (f"  NOT RECORDED {len(gone)}" if gone else ""))
-    known = {str(Path(r["path"]).resolve()) for r in src.get("rounds", [])} | {str(Path(p).resolve()) for p in src.get("ignored_rounds", {})}
+    for r in src.get("relaxations", []):
+        ids = [fid for _, fid, _ in relaxation_steps(r)]
+        lost += (gone := [f for f in ids if f not in corpus.ledger])
+        print(f"{Path(r['path']).name:26s} relaxation steps {len(ids)}  {dict(Counter(corpus.ledger[f]['role'] for f in ids if f in corpus.ledger))}" + (f"  NOT RECORDED {len(gone)}" if gone else ""))
+    known = {str(Path(r["path"]).resolve()) for r in [*src.get("rounds", []), *src.get("relaxations", [])]} | {str(Path(p).resolve()) for p in src.get("ignored_rounds", {})}
     for parent in sorted({Path(r["path"]).resolve().parent for r in src.get("rounds", [])}):
         for d in sorted(parent.glob("round-*")):
             if str(d.resolve()) not in known and (n := converged_ids(d / "runs")):
@@ -211,7 +275,7 @@ def export(root, out):
         for item in Path(src["extras"]).iterdir():
             if not item.name.startswith(("train.", "validation.")):
                 (out / item.name).symlink_to(item.resolve())
-    for role in sorted({e["role"] for e in corpus.ledger.values()} - {"excluded", "duplicate"}):
+    for role in sorted({e["role"] for e in corpus.ledger.values()} - NOT_USED):
         name = role.removeprefix("test:") + ("-test" if role.startswith("test:") else "")
         path = out / f"{name}.extxyz"
         write(path, corpus.select(role), format="extxyz")
