@@ -90,6 +90,13 @@ class CorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "missing from the corpus"):
             self.mod.export(self.root, self.dir / "out")
 
+    def test_export_collects_again_when_a_frame_finishes_meanwhile(self):
+        self.sources([self.frame("a")])
+        found = iter([["late"], []])
+        self.mod.status = lambda root, corpus: next(found)
+        self.mod.export(self.root, self.dir / "out")
+        self.assertTrue((self.dir / "out/train.extxyz").exists())
+
 
 STEP = """     Self-consistent Calculation
 {scf}

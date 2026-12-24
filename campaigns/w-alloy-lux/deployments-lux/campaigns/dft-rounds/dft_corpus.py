@@ -261,8 +261,11 @@ def status(root, corpus=None):
 
 
 def export(root, out):
-    corpus = update(root)
-    if status(root, corpus):
+    for _ in range(5):  # jobs may finish frames between collecting and checking
+        corpus = update(root)
+        if not (lost := status(root, corpus)):
+            break
+    if lost:
         raise SystemExit("refused: converged DFT frames are missing from the corpus")
     train = corpus.select("train")
     ids = [a.info["frame_id"] for a in train]
