@@ -109,18 +109,18 @@ description: >
   Pin bumped 2026-12-21 to a7af0b5b (ORNL main; #210 one-atom elastic gate fix and reference-model triage).
   Pin bumped 2026-12-22 to 8eee5906 (ORNL main; #211 constant-pressure active-learning MD, #212 gate on held-out
   high-temperature frames, #213 qualification reports tied to the pinned model).
-  Pin bumped 2026-12-24 to 366523ee (ORNL #214, open; one commit on main 8eee5906): the hot-frame force limit is 10 %
-  of the mean absolute DFT force instead of 0.02 eV/A (owner, 2026-12-24). Move the pin to main once #214 is merged.
+  Pin bumped 2026-12-24 to 2c899961 (ORNL main; #214): the hot-frame force limit is 10 %
+  of the mean absolute DFT force instead of 0.02 eV/A (owner, 2026-12-24).
   Starting model 2026-12-08 (owner): every fine-tune starts from fine-tune 1 'mh' (inputs FT_INIT and
   FT_CONTROL_INIT; docs/STARTING_MODEL_2026-12-08.md), not from branch-7 directly. All 18 fine-tune-1 models are
   kept read-only with checksums; stages/finetune.sh and finetune_ensemble.sh verify the initializer's sha256.
 
 engine:
-  # Pinned to ORNL/matsim-agents #214 (366523ee, 2026-12-24) on main 8eee5906 (2026-12-22; #208-#213 on main, plus #193 and #197-#207): 052a62a (PR B #168 `matsim-agents dft prepare` verb + --set overlay, on PR A #167 sidecars,
+  # Pinned to ORNL/matsim-agents main 2c899961 (2026-12-24; #208-#214 on main, plus #193 and #197-#207): 052a62a (PR B #168 `matsim-agents dft prepare` verb + --set overlay, on PR A #167 sidecars,
   # MATSIM_DFT_NPOOL/TIMEOUT_SEC, MATSIM_MAX_NODE_HOURS) plus #171-#196 (Max's pin; his config/ files use the #196 relax/NEB force_growth_threshold keys, which
   # 052a62a rejects). Bumped with tools/hpc/pin_bump_check.sh: only the pin lines and the S5a header of the goldens changed. The launcher requires HEAD == engine.commit.
   repo: ORNL/matsim-agents
-  commit: 366523eeb51c246b51710219c4ce01495a9524f6
+  commit: 2c89996121b2bc6ff11e2c4df9c4d22def73ea2e
   scf_profile: hard-metal-conservative   # engine-owned SCF-solver profile, by name (exported as AI4S_SCF_PROFILE); not a physics override
   application: examples/fusion_bcc_1024/application.yaml
   workflow_config: examples/fusion_bcc_1024/campaign.yaml
