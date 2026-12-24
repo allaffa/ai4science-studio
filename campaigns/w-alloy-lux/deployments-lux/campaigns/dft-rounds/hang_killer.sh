@@ -3,7 +3,8 @@
 # Only the hung frame's processes die: the labeller records it as failed and goes on with the next frame.
 set -uo pipefail
 R=$(readlink -f "$1")
-: "${SILENT_MIN:=45}" "${POLL_SEC:=60}"
+# The stress step of a healthy 54-atom frame prints nothing for up to about 45 min.
+: "${SILENT_MIN:=120}" "${POLL_SEC:=60}"
 while sleep "$POLL_SEC"; do
   declare -A pids=()
   for p in $(pgrep -u "$(id -u)" -x pw.x); do
