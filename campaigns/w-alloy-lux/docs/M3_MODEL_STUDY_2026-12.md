@@ -167,6 +167,12 @@ QE, PBE, pslibrary 1.0.0 PAW, 180/2160 Ry, 6x6x6 k-points for 54 sites, Marzari-
 | `round-2-disp1`, `-disp2`, `-disp3` | 88, 116, 88 | 88, 116, 51 | 4 displaced frames per relaxed cell |
 | `defect-gas-20261224/round-expanded` | 377 | 327 | Re/Os, vacancies, H paths, He and mixed bubbles in W |
 | `round-2-alloydef` | 120 | 0 | hydrogen and interstitials in 10 alloys |
+| `round-2-diverse` | 200 | approved 12-24 21:00 | thin spots of the corpus, see below |
+
+**Thin spots (owner, 12-24).** Of 3,625 training frames, 17 were hot frames with 4 or more metals, none of them with Cr; Cr's only MD data was Cr-W; no
+metal atom was between two lattice sites; 5 frames had metal atoms closer than 1.8 A. `round-2-diverse` (`build_diverse.py`) adds 100 MD snapshots of W with 3-6 other
+metals chosen by the disagreement of the 6 and 7 A models, 60 vacancy jumps and 40 close pairs (1.75-2.15 A). About a fifth is held out by element set or host.
+All are non-magnetic: with 8 or fewer Cr atoms of 54, no spin-polarised Cr-W frame of the corpus kept a moment. These frames are for the training after `m3-final`.
 
 **One record for all DFT data.** An audit on 12-24 found 97 finished frames that the training set in use had left out: 43 from round 1 never used, 43 dropped from
 older sets, 11 finished after a set was built. Since then every label is in `dft-corpus/` with its role and reason, and training sets are only exported from it
@@ -212,5 +218,5 @@ The study itself used `run-scripts/m3-size-20261224/submit.sh.txt` with the argu
 - Final training and one qualification of its best model. The chosen setup has not been through the 0 K physics checks yet.
 - **Very small forces:** on the displaced frames every model is worse than predicting zero (0.015 eV/A at best against 0.007). This matters for phonons.
 - Earlier models failed phonon linearity for V and Cr, and elastic and dynamic checks for Hf.
-- No Cr in the hot, displaced and relaxation data; Cr is only in rounds 0 and 1 and in 2 of the 10 new defect alloys.
+- No Cr in the hot, displaced and relaxation data; Cr is only in rounds 0 and 1, in 2 of the 10 new defect alloys and in `round-2-diverse`.
 - The smooth norm exists only as the patch here. Before deployment it needs a HydraGNN pull request, then an engine pin, then the campaign pin.
