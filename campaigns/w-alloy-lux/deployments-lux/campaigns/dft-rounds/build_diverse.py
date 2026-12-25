@@ -191,7 +191,7 @@ if what == "md":
                       "force_sd": float(np.sqrt(np.var(forces, axis=0).sum(1)).mean()), "rms_displacement_A": float(np.sqrt((d**2).sum(1).mean())),
                       "volume_change": float(a.get_volume() / start.get_volume() - 1), "dmin_A": shortest(a)}
             snaps.append(a)
-        write(out, snaps, format="extxyz")
+        write(out, snaps, format="extxyz")  # empty when the run left the solid: the seed is skipped
         print(k, start.get_chemical_formula(), temperature, "K, force sd", [round(a.info["force_sd"], 3) for a in snaps], flush=True)
 elif what == "defects":
     calc = calculators(MODELS[:1])[0]
@@ -205,7 +205,7 @@ elif what == "defects":
 elif what == "frames":
     out = Path(sys.argv[2]).resolve()
     reserved = {composition(a.get_chemical_symbols()) for a in read(os.environ["HOT_TEST"], index=":")}
-    pool = [a for p in sorted((W / "snap").glob("*.extxyz")) for a in read(p, index=":")]
+    pool = [a for p in sorted((W / "snap").glob("*.extxyz")) if p.stat().st_size for a in read(p, index=":")]
     usable = [a for a in pool if a.info["dmin_A"] > 1.8 and a.info["rms_displacement_A"] < 1.0 and abs(a.info["volume_change"]) < 0.15]
     by_seed = defaultdict(list)
     for a in sorted(usable, key=lambda a: -a.info["force_sd"]):
