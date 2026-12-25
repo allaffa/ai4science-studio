@@ -1,0 +1,28 @@
+"""DFT outside the fine-tuning rounds: is it finished, and at the training settings? Read-only."""
+
+import collections
+import json
+import re
+import subprocess
+from pathlib import Path
+
+RUNS = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs")
+for d in ("alloy-gas-labels", "near-eq-qe", "near-eq-qe-100", "validation-qe", "hydragnn-finetune-WTaCrVHfMo-k444", "dft-neb", "pbe-u-sensitivity",
+          "walloy-20261218-r3", "walloy-20261218-r4", "walloy-20261218-r5", "walloy-20261218-r8/neb", "walloy-20261218-r8/dft-validation", "walloy-20261218-r8/hypotheses"):
+    try:
+        out = subprocess.run(["timeout", "50", "find", str(RUNS / d), "-maxdepth", "11", "-name", "pw.out", "-size", "+0"], capture_output=True, text=True).stdout.split()
+    except OSError:
+        continue
+    c, ok = collections.Counter(), 0
+    for p in out:
+        t = Path(p).read_text(errors="replace")
+        cut = re.search(r"kinetic-energy cutoff\s*=\s*([\d.]+)", t)
+        rho = re.search(r"charge density cutoff\s*=\s*([\d.]+)", t)
+        n = re.search(r"number of atoms/cell\s*=\s*(\d+)", t)
+        done = "convergence has been achieved" in t and "Total force" in t
+        k = re.search(r"([\d ]+)\n?", (Path(p).parent / "pw.in").read_text().split("K_POINTS")[1].split("\n")[1]) if (Path(p).parent / "pw.in").exists() and "K_POINTS" in (Path(p).parent / "pw.in").read_text() else None
+        c[(float(cut[1]) if cut else None, float(rho[1]) if rho else None, k[1].split()[0] + "k" if k and k[1].split() else None, "labelled" if done else "unfinished")] += 1
+        ok += done
+    print(d, "outputs", len(out), "labelled", ok, dict(c.most_common(6)))
+    if out:
+        print("    e.g.", out[0].replace(str(RUNS) + "/", "")[:170])

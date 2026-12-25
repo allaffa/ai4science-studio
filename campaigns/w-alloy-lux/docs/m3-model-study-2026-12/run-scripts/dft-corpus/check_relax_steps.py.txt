@@ -1,0 +1,73 @@
+"""Check relax_steps.py against engine labels, measure the fixed-basis error, and count useful steps. Read-only."""
+
+import collections
+import glob
+import json
+import re
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from ase.units import GPa
+
+sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/walloy-run-20261218-200/campaigns/w-alloy-lux/deployments-lux/campaigns/dft-rounds")
+import relax_steps as rs
+
+FT = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180")
+E = FT / "round-2-equil"
+
+
+def one(p):
+    p = Path(p)
+    rid = re.split(r"\.(?:try|\d{4}T)", p.parent.name)[0]
+    return str(p), rid, rs.same_settings(p.parent / "pw.in"), rs.steps(p)
+
+
+if __name__ == "__main__":
+    worst = [0, 0, 0]
+    for r in sorted(glob.glob(str(FT / "round-2-disp2/runs/*/result.json")))[:12] + sorted(glob.glob(str(FT / "round-2-hot2/runs/*/result.json")))[:12]:
+        rec = json.loads(Path(r).read_text())
+        a = rs.steps(Path(r).parent / "pw.out")[-1][0]
+        assert rs.same_settings(Path(r).parent / "pw.in"), r
+        s = np.array(rec["stress_eV_per_A3"])
+        s = s if s.shape == (6,) else np.array([s[0, 0], s[1, 1], s[2, 2], s[1, 2], s[0, 2], s[0, 1]])
+        worst = [max(w, x) for w, x in zip(worst, (abs(a.get_potential_energy() - rec["energy_eV"]), np.abs(a.get_forces() - rec["forces_eV_per_A"]).max(), np.abs(a.get_stress() - s).max() / GPa))]
+    print("reader against 24 engine labels: energy %.1e eV, force %.1e eV/A, stress %.1e GPa" % tuple(worst))
+    files = glob.glob(str(E / "relax/*/pw.out")) + glob.glob(str(E / "superseded/*/*/pw.out"))
+    with ProcessPoolExecutor(12) as pool:
+        data = list(pool.map(one, files))
+    print("files", len(data), "steps", sum(len(d[3]) for d in data), "in files with other settings", sum(len(d[3]) for d in data if not d[2]), sorted({Path(d[0]).parts[-3] for d in data if not d[2] and d[3]}))
+    err, vol = [], []
+    for p, rid, ok, st in data:
+        if len(st) > 1 and st[-1][1]["final_scf"]:
+            a, b = st[-2][0], st[-1][0]
+            if np.abs(a.positions - b.positions).max() < 1e-6 and np.abs(a.cell.array - b.cell.array).max() < 1e-6:
+                err.append((np.abs(a.get_stress() - b.get_stress()).max() / GPa, np.abs(a.get_forces() - b.get_forces()).max(), 1000 * abs(a.get_potential_energy() - b.get_potential_energy()) / len(a), abs(a.get_volume() / abs(np.linalg.det(b.info.get("x", st[-2][1]["run_cell"]))) - 1), rid))
+    e = np.array([x[:4] for x in err])
+    print("closing SCF against last step,", len(err), "relaxations: stress GPa median %.3f max %.3f | force max %.4f eV/A | energy max %.3f meV/atom | volume change median %.1f%% max %.1f%%" % (np.median(e[:, 0]), e[:, 0].max(), e[:, 1].max(), e[:, 2].max(), 100 * np.median(e[:, 3]), 100 * e[:, 3].max()))
+    for x in sorted(err, reverse=True)[:4]:
+        print("   worst", "%.3f GPa, force %.4f, %.3f meV/atom, dV %.2f%%" % (x[0], x[1], x[2], 100 * x[3]), x[4])
+    allv = [abs(a.get_volume() / abs(np.linalg.det(m["run_cell"])) - 1) for _, _, ok, st in data if ok for a, m in st]
+    print("volume change from the run's basis cell, all steps: p90 %.1f%% p99 %.1f%% max %.1f%%" % tuple(100 * np.percentile(allv, [90, 99, 100])))
+    cells = collections.defaultdict(dict)
+    for p, rid, ok, st in data:
+        if ok:
+            for a, m in st:
+                cells[rid].setdefault(rs.step_id(rid, a), a)
+    print("cells", len(cells), "distinct geometries", sum(map(len, cells.values())))
+    for disp, strain in ((0.02, 0.002), (0.05, 0.003), (0.05, 0.005), (0.1, 0.005)):
+        n = 0
+        for v in cells.values():
+            kept = []
+            for a in v.values():
+                if all(rs.differs(k, a, disp, strain) for k in kept):
+                    kept.append(a)
+            n += len(kept)
+        print("keep when an atom moved %.2f A or the strain changed %.1f%%: %d frames" % (disp, 100 * strain, n))
+    P = [-a.get_stress()[:3].mean() / GPa for v in cells.values() for a in v.values()]
+    F = [np.abs(a.get_forces()).max() for v in cells.values() for a in v.values()]
+    print("pressure %.1f..%.1f GPa, max force median %.2f max %.1f" % (min(P), max(P), np.median(F), max(F)))
+    odd = [(rid, round(float(-a.get_stress()[:3].mean() / GPa), 1)) for rid, v in cells.items() for a in v.values() if abs(a.get_stress()[:3].mean() / GPa) > 25]
+    print("over 25 GPa", len(odd), odd[:6])

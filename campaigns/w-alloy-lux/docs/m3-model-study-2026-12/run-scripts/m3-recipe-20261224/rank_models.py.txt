@@ -1,0 +1,58 @@
+"""Rank recipe models by gate failures, unseen hot forces, pressure, stress and validation loss."""
+
+import json
+import math
+from pathlib import Path
+
+W = Path(__file__).parent
+rows = []
+for model in sorted((W / "models").glob("model-recipe-*")):
+    name = model.name.removeprefix("model-")
+    qdir = W / f"qualification-{name}"
+    history_path = model / "training-history.json"
+    q_path = qdir / "qualification.json"
+    if not history_path.exists() or not q_path.exists():
+        print(name, "incomplete")
+        continue
+    history = json.loads(history_path.read_text())
+    qualification = json.loads(q_path.read_text())
+    epoch = history["epochs"][history["best_epoch"] - 1]
+    hot_path = qdir / "hot-eval.json"
+    groups = list(json.loads(hot_path.read_text())["groups"].values()) if hot_path.exists() else []
+    checks = [check for crystal in qualification["crystals"].values() for check in crystal["checks"]]
+    passed = sum(check["passed"] is True for check in checks)
+    force = sum(group["force_mae_eV_per_A"] for group in groups) / len(groups) if groups else math.inf
+    force_max = max((group["force_mae_eV_per_A"] for group in groups), default=math.inf)
+    pressure = max((abs(group["pressure_error_GPa"]) for group in groups), default=math.inf)
+    stable = all(group.get("md", {}).get("stable", False) for group in groups) if groups else False
+    metrics = epoch["validation_metrics"]
+    row = {
+        "name": name,
+        "checks": f"{passed}/{len(checks)}",
+        "qualified": qualification["passed"],
+        "hot_force_mae_eV_A": force,
+        "hot_force_max_eV_A": force_max,
+        "hot_pressure_max_GPa": pressure,
+        "hot_md_stable": stable,
+        "force_rmse_eV_A": metrics["forces"]["rmse"],
+        "stress_rmse_GPa": metrics["stress"]["rmse"],
+        "shear_stress_rmse_GPa": metrics["shear_stress"]["rmse"],
+        "energy_rmse_meV_atom": metrics["energy"]["rmse"],
+        "validation_loss": epoch["validation_loss"],
+        "best_epoch": history["best_epoch"],
+    }
+    row["rank_key"] = (
+        not qualification["passed"],
+        not stable,
+        -passed,
+        force_max / 0.02,
+        pressure,
+        row["stress_rmse_GPa"],
+        row["shear_stress_rmse_GPa"],
+        row["validation_loss"],
+    )
+    rows.append(row)
+rows.sort(key=lambda row: row.pop("rank_key"))
+for rank, row in enumerate(rows, 1):
+    row["rank"] = rank
+print(json.dumps(rows, indent=2))

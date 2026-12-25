@@ -1,0 +1,55 @@
+"""Untrained starting models for the size test: make_init.py <out dir> <size> ...
+
+Same files as the foundation model (config.json + .pk), random weights. Diagnostic only, never for deployment.
+"""
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+import torch
+import hydragnn.models.create as create
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+GFM = D / "HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64"
+SIZES = {
+    "same": {},
+    "large": {"num_conv_layers": 4, "num_radial": 8},
+    "wide": {"hidden_dim": 512},
+    "r7": {"radius": 7, "num_radial": 8},
+    "large-r7": {"num_conv_layers": 4, "num_radial": 8, "radius": 7},
+    "large-r7-wide": {"num_conv_layers": 4, "num_radial": 8, "radius": 7, "hidden_dim": 512},
+}
+SIZES = {k: SIZES[k] for k in sys.argv[2:]}
+
+out = Path(sys.argv[1])
+base = json.loads((GFM / "config.json").read_text())
+reference = torch.load(next(GFM.glob("*.pk")), map_location="cpu", weights_only=False)
+reference = {k.removeprefix("module."): v for k, v in reference["model_state_dict"].items()}
+torch.set_default_dtype(torch.float64)
+real_seed = torch.manual_seed
+for size, change in SIZES.items():
+    for seed in (3, 4):
+        cfg = copy.deepcopy(base)
+        cfg["NeuralNetwork"]["Architecture"].update(change)
+        # create_model_config always seeds with 0
+        torch.manual_seed = lambda _: real_seed(20261224 + seed)
+        model = create.create_model_config(config=cfg["NeuralNetwork"], verbosity=0).double()
+        torch.manual_seed = real_seed
+        # HydraGNN makes this layer at the first forward, too late for the optimizer, so the checkpoint must hold it.
+        core = getattr(model, "model", model)
+        channels, inputs = reference["model.graph_concat_projector.weight"].shape
+        extra, channels = inputs - channels, cfg["NeuralNetwork"]["Architecture"]["hidden_dim"]
+        core._ensure_graph_concat_projector(extra, channels, torch.device("cpu"), dtype=torch.float64)
+        state = model.state_dict()
+        if size == "same":
+            assert {k: v.shape for k, v in state.items()} == {k: v.shape for k, v in reference.items()}
+            assert not torch.equal(state["model.graph_convs.1.module_1.update_U.weight"], reference["model.graph_convs.1.module_1.update_U.weight"])
+        target = out / f"init-{size}-s{seed}"
+        target.mkdir(parents=True)
+        (target / "config.json").write_text(json.dumps(cfg, indent=2))
+        torch.save({"model_state_dict": state}, target / f"{target.name}_epoch_0.pk")
+        (target / "hydragnn-source.json").write_text('{"commit": "659d621a1baf323f00ba014dfcdaadc0ad18e526", "checkout": "HydraGNN-smooth-vvnorm"}\n')
+        n = sum(v.numel() for k, v in state.items() if "heads_NN" not in k and "graph_shared" not in k)
+        print(target.name, "message-passing parameters", n, "first weight", float(state["model.graph_convs.1.module_1.update_U.weight"][0, 0]))

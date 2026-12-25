@@ -1,0 +1,45 @@
+"""Collect one row per trained m3 model from its saved records into results.csv, and print group summaries."""
+
+import collections
+import csv
+import json
+import re
+import sys
+from pathlib import Path
+
+R = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8")
+rows, passes = [], {}
+for p in sorted((R / "m3-all-scores").glob("*.json")):
+    s = json.loads(p.read_text())
+    exp, name = s["name"].split("--")
+    m = R / exp / "models" / f"model-{name}"
+    c, h, cfg = (json.loads((m / f).read_text()) for f in ("cost.json", "training-history.json", "config.json"))
+    x, a = c["extra"], cfg["NeuralNetwork"]["Architecture"]
+    data = c["dataset_path"]
+    if data not in passes:
+        n = collections.Counter(re.findall(r'frame_id="?([^\s"]+)', Path(data).read_text())) if Path(data).exists() else {}
+        passes[data] = (len(n), max(n.values()) if n else 0)
+    env = R / exp / "variant-env" / f"{name}.env"
+    batch = re.search(r"FT_BATCH=(\d+)", env.read_text()) if env.exists() else None
+    seed = re.search(r"FT_SEED=(\d+)", env.read_text()) if env.exists() else None
+    epochs = len(h["epochs"])
+    best = h["epochs"][h["best_epoch"] - 1]["validation_metrics"]
+    q = next((q for q in (R / exp).glob(f"qualification-*{name}/qualification.json")), None)
+    checks = [k["passed"] is True for e in json.loads(q.read_text())["crystals"].values() for k in e["checks"]] if q else []
+    head = json.loads((m / "newhead.json").read_text())
+    rows.append({
+        "experiment": exp, "model": name, "seed": seed[1] if seed else "", "learning_rate": f"{max(x['learning_rate_history']):.1e}", "batch": batch[1] if batch else "8",
+        "epochs": epochs, "best_epoch": h["best_epoch"], "unique_train_frames": passes[data][0], "train_entries": c["n_train_frames"], "max_passes_per_frame": passes[data][1] * epochs,
+        "start": "untrained" if name.startswith("scratch") else "pretrained", "backbone": x["strategy"], "layers": a["num_conv_layers"], "width": a["hidden_dim"], "cutoff_A": a["radius"],
+        "radial_functions": a["num_radial"], "output_mlp": "x".join(map(str, head["node_head"]["dim_headlayers"])), "parameters": c["total_params"], "train_hours": f"{c['wall_time_s'] / 3600:.2f}",
+        "val_force_mae": f"{s['validation']['force_mae']:.4f}", "val_force_rel": f"{s['validation']['force_rel']:.3f}", "val_energy_mae_meV": f"{s['validation']['energy_mae_meV']:.1f}",
+        "val_force_rmse_best_epoch": f"{best['forces']['rmse']:.3f}", "hot_force_mae": f"{s['hot']['force_mae']:.3f}", "hot_rel_mean": f"{s['hot']['group_rel_mean']:.4f}",
+        "hot_rel_worst": f"{s['hot']['group_rel_max']:.4f}", "displaced_force_mae": f"{s['displaced']['force_mae']:.4f}", "physics_checks": f"{sum(checks)}/{len(checks)}" if checks else "", "ft_model_sha256": s["sha256"]})
+with open(sys.argv[1], "w", newline="") as f:
+    w = csv.DictWriter(f, rows[0], lineterminator="\n")
+    w.writeheader()
+    w.writerows(rows)
+print(len(rows), "models")
+for r in rows:
+    print(r["experiment"][3:-9], r["model"], "lr", r["learning_rate"], "b", r["batch"], "ep", r["epochs"], "uniq", r["unique_train_frames"], "/", r["train_entries"], "pass", r["max_passes_per_frame"],
+          "| val", r["val_force_mae"], "E", r["val_energy_mae_meV"], "| hot", r["hot_force_mae"], r["hot_rel_mean"], "| disp", r["displaced_force_mae"], "|", r["physics_checks"], "h", r["train_hours"])

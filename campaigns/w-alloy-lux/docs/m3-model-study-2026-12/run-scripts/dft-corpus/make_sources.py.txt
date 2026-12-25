@@ -1,0 +1,52 @@
+"""Write sources.json: every place this campaign's DFT labels are kept."""
+
+import json
+import re
+from pathlib import Path
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+R = D / "runs/walloy-20261218-r8"
+C = Path(__file__).parent
+CLEAN = FT / "training/full-train-20261218-clean"
+files = [
+    (R / "m3-hot-20261222/hot-test.extxyz", "test:hot"),
+    (R / "m3-unique-20261223/disp-test.extxyz", "test:displaced"),
+    (R / "m3-unique-20261223/heldout.extxyz", "test:pure"),
+    (R / "m3-full-once-20261223/data/full-once/validation.extxyz", "validation"),
+    (R / "m3-full-once-20261223/data/full-once/train.extxyz", "train"),
+    # Older sets, so that nothing they held can be lost; their overlap with the sets above is recorded, not trained on.
+    (CLEAN / "data/train.extxyz", "train"),
+    (CLEAN / "data/validation.extxyz", "train"),
+    (R / "m3-full-v2-20261222/heldout.extxyz", "train"),
+]
+rounds, empty = [], {}
+for d in sorted(FT.glob("round-*")):
+    if not any((d / "runs").glob("*/result.json")):
+        empty[str(d)] = "no DFT results" if d.name != "round-2-equil" else "relaxations; displaced frames of the relaxed cells are labelled in round-2-disp*"
+        continue
+    r = {"path": str(d)}
+    if not (d / "structures.extxyz").exists():
+        r["structures"] = str(d / "candidates-unrelaxed.extxyz" if (d / "candidates-unrelaxed.extxyz").exists() else FT / "round-0/structures.extxyz")
+    if (d / "frames-test.txt").exists():
+        r["test"] = str(d / "frames-test.txt")
+    rounds.append(r)
+G = R / "defect-gas-20261224/round-expanded"
+rounds.append({"path": str(G), "test": str(G / "jobs/lists/split-by-group.json")})
+empty.pop(str(FT / "round-2-equil"))
+displaced = {}
+for m in FT.glob("round-2-disp*/manifest.json"):
+    displaced.update(json.loads(m.read_text())["frames"])
+held = set(re.findall(r'frame_id="?([^\s"]+)', (R / "m3-unique-20261223/disp-test.extxyz").read_text()))
+relaxations = [{"path": str(FT / "round-2-equil"), "held_out": sorted({displaced[f]["relaxed_from"] for f in held})}]
+exclude = json.loads((CLEAN / "experiment.json").read_text())["excluded"]
+exclude["r0-bin-W27Mo27-sqs01-k888-nm"] = "k-point test on an 8x8x8 mesh; the 6x6x6 frame of this cell is in the corpus"
+other = {
+    "alloy-gas-labels, near-eq-qe-100, validation-qe, dft-neb, hydragnn-finetune-WTaCrVHfMo-k444": "100/1200 Ry (a few at other cutoffs), training labels are 180/2160 Ry",
+    "near-eq-qe": "80/960 Ry",
+    "pbe-u-sensitivity": "PBE+U test",
+    "walloy-20261218-r3, r4, r5, r8/neb": "NEB endpoint relaxations on a 3x3x3 k-mesh, training labels are denser",
+}
+(C / "sources.json").write_text(json.dumps({"files": [{"path": str(p), "role": k} for p, k in files], "rounds": rounds, "relaxations": relaxations, "ignored_rounds": empty,
+                                            "exclude": exclude, "extras": str(CLEAN / "data"), "other_dft_not_used": other}, indent=1) + "\n")
+print(len(files), "files,", len(rounds), "rounds,", len(empty), "without results; test lists:", [Path(r["path"]).name for r in rounds if "test" in r])

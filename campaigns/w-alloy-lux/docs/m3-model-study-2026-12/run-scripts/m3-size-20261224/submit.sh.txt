@@ -1,0 +1,50 @@
+#!/bin/bash
+# Size test at batch 2; baseline: m3-batch-20261224 batch2-s3/s4 (pretrained, 2 x 128 output MLP). submit.sh scratch|decoder|cutoff
+# cutoff: untrained; width 512, 7 A cutoff, both with 4 layers. 7 A has up to 136 neighbours in training, so the cap is 200.
+# scratch: current size and 4 layers + 8 radial functions, both untrained. decoder: 3 x 1024 output MLP, message passing tuned or frozen.
+set -euo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8
+W=$R/m3-size-20261224
+export MATSIM_AGENTS_REPO=$D/matsim-agents-exp-smooth PROJECT_ROOT=$D/matsim-agents-exp-smooth
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python XALT_EXECUTABLE_TRACKING=no
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export WALLOY_STAGE_DIR=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/stages
+export FT_DATA=$R/m3-full-once-20261223/data/full-once
+export FT_INIT=$D/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+export WALLOY_RECIPE_METADATA=$R/fresh-ensemble-full-best6-20261220T231313/finetune-ensemble/models/model-m3
+export FT_OUT=$W/models FT_VARIANT_ENV_DIR=$W/variant-env FT_VARIANTS="" FT_SKIP_EVAL=1
+export FT_MAGNETIC_ELEMENTS=Cr FT_READOUT=node_sum WALLOY_HPO=1
+mkdir -p "$W/logs" "$FT_OUT" "$FT_VARIANT_ENV_DIR"
+
+add() {  # add NAME SEED [line for the variant env]...; init, PY, STRATEGY and BACKBONE_ACT are variables of the engine job
+  local name=$1 seed=$2; shift 2
+  { cat "$R/m3-batch-20261224/variant-env/batch2-s$seed.env"; printf '%s\n' "$@"; } > "$FT_VARIANT_ENV_DIR/$name.env"
+  FT_VARIANTS+="$name:1.0:2 "
+}
+frozen=("STRATEGY=frozen" "BACKBONE_ACT=pretrained")
+for s in 3 4; do
+  case $1 in
+    scratch)
+      for size in same large; do
+        for lr in 3e-5 1e-4; do add "scratch-$size-lr$lr-s$s" $s "init=$W/init/init-$size-s$s" "export FT_LR=$lr"; done
+      done ;;
+    cutoff)
+      for size in wide r7 large-r7 large-r7-wide; do
+        add "scratch-$size-lr1e-4-s$s" $s "init=$W/init/init-$size-s$s" "export FT_LR=1e-4" "MAX_NEIGHBOURS=200"
+      done ;;
+    refit)  # pretrained, distance filter carried over to 16 radial functions and a 5 (control), 6 or 7 A cutoff
+      for r in 5 6 7; do add "ft-r$r-s$s" $s "init=$W/init/init-ft-r$r" "MAX_NEIGHBOURS=200"; done
+      add "ft-r7-bigmlp-s$s" $s "init=$W/init/init-ft-r7" "MAX_NEIGHBOURS=200" "PY=$W/big_decoder_python.sh" ;;
+    decoder)
+      add "decoder-tuned-s$s" $s "PY=$W/big_decoder_python.sh"
+      add "decoder-frozen-s$s" $s "PY=$W/big_decoder_python.sh" "${frozen[@]}"
+      add "small-frozen-s$s" $s "${frozen[@]}" ;;
+    *) exit 2 ;;
+  esac
+done
+echo "$FT_VARIANTS"
+[[ ${SUBMIT:-0} == 1 ]] || exit 0
+sbatch --parsable -A lrn130 -p batch -N 1 --gpus-per-node=8 --exclusive -t "${LIMIT:-12:00:00}" \
+  -J "walloy-m3-size-$1" -o "$W/logs/%x-%j.out" -e "$W/logs/%x-%j.err" --export=ALL \
+  "$WALLOY_STAGE_DIR/monitor_finetune.sh"

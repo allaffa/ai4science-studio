@@ -1,0 +1,50 @@
+#!/bin/bash
+#SBATCH -A lrn130
+#SBATCH -p batch
+#SBATCH -N 1
+#SBATCH --gpus-per-node=1
+#SBATCH --exclusive
+#SBATCH -t 06:00:00
+#SBATCH -J m3full-x200-qual
+#SBATCH -o /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-full-r2-20261221/logs/%x-%j.out
+#SBATCH -e /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-full-r2-20261221/logs/%x-%j.err
+# Full gate (physics eval + extensivity, unchanged thresholds) of m3full-r2x200; failures are compared with the original m3.
+set -euo pipefail
+source /sw/lux/init/profile
+module reset
+module load rocm/7.14.0 gcc/14.4.0 mpich/5.0.1 miniforge3/26.3.2-3
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8
+W=$R/m3-full-r2-20261221
+MODEL=$W/models/model-m3full-r2x200
+Q=$W/qualification-x200
+ENGINE=$D/matsim-agents-gatetriage-9b64d030
+PY=$D/matsim-agents/.venv/bin/python
+export XALT_EXECUTABLE_TRACKING=no
+export HYDRAGNN_DIR=$D/HydraGNN-e4b-frozen-81d5b883
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export PYTHONPATH=$ENGINE/src:$HYDRAGNN_DIR
+export OMP_NUM_THREADS=32
+mkdir -p "$Q"
+cd "$ENGINE"
+sed "s#^  logdir: .*#  logdir: $MODEL#" "$R/gate-triage-20261221/m3-eval.yaml" > "$Q/mlip-eval.yaml"
+grep -q "logdir: $MODEL" "$Q/mlip-eval.yaml"
+"$PY" scripts/diagnostics/mlip_physics_eval.py --mlip-config "$Q/mlip-eval.yaml" \
+  --crystal W:bcc:3.184 --crystal Ta:bcc:3.319 --crystal Mo:bcc:3.163 --crystal V:bcc:2.997 \
+  --crystal Cr:bcc:2.846:afm=0.914202 --crystal Hf:hcp:3.2027:1.5814 \
+  --reference benchmarks/refractory_physics/pbe.yaml --out "$Q/physics-eval.json" > "$Q/physics-eval.log" 2>&1 &
+eval_pid=$!
+ext() { "$PY" scripts/diagnostics/hydragnn_extensivity_gate.py --logdir "$MODEL" "$@" >> "$Q/extensivity.log" 2>&1 || echo "extensivity $2: exit $?"; }
+ext --element W --lattice bcc --a 3.184 --out "$Q/extensivity-W.json"
+ext --element Ta --lattice bcc --a 3.319 --out "$Q/extensivity-Ta.json"
+ext --element Mo --lattice bcc --a 3.163 --out "$Q/extensivity-Mo.json"
+ext --element V --lattice bcc --a 2.997 --out "$Q/extensivity-V.json"
+ext --element Cr --lattice bcc --a 2.846 --magnetic afm=0.914202 --out "$Q/extensivity-Cr.json"
+ext --element Hf --lattice hcp --a 3.2027 --c-over-a 1.5814 --out "$Q/extensivity-Hf.json"
+wait "$eval_pid"
+# Exit 1 here means not qualified, which is a result.
+"$PY" scripts/diagnostics/mlip_qualification_gate.py --physics-eval "$Q/physics-eval.json" \
+  --thresholds benchmarks/refractory_physics/gate-magnetic.yaml --extensivity "$Q/extensivity-W.json" \
+  --reference-physics "$R/gate-triage-20261221/physics-eval-m3.json" \
+  --element W --element Ta --element Mo --element V --element Cr --element Hf --out "$Q/qualification.json" || true
+[[ -s "$Q/qualification.json" ]]

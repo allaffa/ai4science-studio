@@ -1,0 +1,21 @@
+#!/bin/bash
+# DFT labels of one frame list, same QE settings as round 2: submit_dft.sh <round dir> <frames file> <nodes> <hours> <name>
+set -euo pipefail
+R=$1; export FRAMES_FILE=$2; N=$3 T=$4 NAME=$5
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+W=$D/runs/walloy-20261218-r8/m3-full-r2-20261221
+FT=$D/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180
+[[ -s $FRAMES_FILE && -s $R/structures.extxyz ]]
+export PROJECT_ROOT=$D/matsim-agents-round0-finish
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python
+export PSEUDO_DIR=$D/pslibrary-1.0.0-pbe-paw
+export GPU_PW=$D/qe-release-2a3c7844/install-gpu/bin/pw.x
+[[ -x $GPU_PW ]]
+export MODE=label GPUS_PER_FRAME=4 GPU_THREADS=8 XALT_EXECUTABLE_TRACKING=no
+# Restarting an SCF from a checkpoint segment crashes in cdiaghg: one segment per frame.
+export QE_SEGMENT_SEC=80000
+JOB=$R/jobs/job-$NAME.sh
+sed "s#^pw_wrapper: .*#pw_wrapper: $W/qe-step-rank-gpu.sh#" "$FT/round-2-surf-phonon/jobs/job-surf-phonon.sh" > "$JOB"
+grep -q "^pw_wrapper: $W/qe-step-rank-gpu.sh" "$JOB"
+sbatch --parsable -A lrn130 -p batch -N "$N" --gpus-per-node=8 --exclusive -t "$T:00:00" \
+  -J "$NAME" -o "$R/jobs/%x-%j.out" "$JOB" "$R"

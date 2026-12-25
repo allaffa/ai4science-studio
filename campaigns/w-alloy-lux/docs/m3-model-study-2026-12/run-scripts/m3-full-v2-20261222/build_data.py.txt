@@ -1,0 +1,90 @@
+"""Full corpus + all finished round-2 frames, displaced-atom frames repeated 75 or 150 times.
+
+Held out: the 14 frames of build_data.py (same test as before) and every frame at +1 % strain (a volume never trained on).
+The nonmagnetic Cr displacements are not repeated: Cr is qualified in its antiferromagnetic state.
+"""
+
+import hashlib
+import json
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+from ase.io import read, write
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+SRC = FT / "training/full-train-20261218-clean/data"
+OLD = D / "runs/walloy-20261218-r8/m3-full-r2-20261221"
+A = D / "matsim-agents-pin-df954020"
+W = Path(__file__).parent
+REPEATS = (75, 150)
+
+vol = FT / "round-2-phonon-volumes"
+labelled = W / "round-2-phonon-volumes.labelled.extxyz"
+r = subprocess.run(
+    [sys.executable, str(A / "scripts/datasets/near_equilibrium_qe.py"), "collect", "--structures",
+     str(vol / "structures.extxyz"), "--workdir", str(vol / "runs"), "--out", str(labelled)],
+    capture_output=True, text=True, check=False,
+)
+print("collect rc", r.returncode, r.stdout[-300:], r.stderr[-500:])
+assert r.returncode == 0
+new = read(labelled, index=":")
+assert len(new) == 78
+
+fid = lambda a: a.info["frame_id"]
+element = lambda a: a.get_chemical_symbols()[0]
+corpus = read(SRC / "train.extxyz", index=":")
+validation = read(SRC / "validation.extxyz", index=":")
+old = [a for n in ("round-2-surf-phonon", "round-2-surf-phonon-ti") for a in read(OLD / f"{n}.labelled.extxyz", index=":")]
+assert {a.info["qe_physics_sha256"] for a in new} == {a.info["qe_physics_sha256"] for a in old}, "another QE method"
+ids = [fid(a) for a in old + new]
+assert len(set(ids)) == len(ids) and not set(ids) & {fid(a) for a in corpus + validation}
+for a in new:
+    assert np.isfinite(a.get_forces()).all() and np.isfinite(a.get_potential_energy()), fid(a)
+for a in new:
+    if element(a) == "Cr":
+        m = a.get_magnetic_moments()
+        print(fid(a), "mean |m|", round(float(np.abs(m).mean()), 3), "net", round(float(m.sum()), 3))
+
+old_held = {fid(a) for a in read(OLD / "heldout-phonon.extxyz", index=":")}
+held = [a for a in old if fid(a) in old_held] + [a for a in new if "-phonv-p010-" in fid(a)]
+held_ids = {fid(a) for a in held}
+rest = [a for a in old + new if fid(a) not in held_ids]
+once = [a for a in rest if "-phon" not in fid(a) or (element(a) == "Cr" and a.info["mag"] == "nm")]
+many = [a for a in rest if fid(a) not in {fid(b) for b in once}]
+print("held out", dict(Counter(map(element, held))), "repeated", dict(Counter(map(element, many))), "once", len(once))
+write(W / "heldout.extxyz", held, format="extxyz")
+
+(W / "variant-env").mkdir(exist_ok=True)
+sidecar0 = json.loads((SRC / "train.extxyz.manifest.json").read_text())
+for n in REPEATS:
+    name = f"m3full-v2x{n}"
+    out = W / "data" / name
+    out.mkdir(parents=True)
+    for item in SRC.iterdir():
+        if item.name not in ("train.extxyz", "train.extxyz.manifest.json"):
+            (out / item.name).symlink_to(item)
+    frames = corpus + once + many * n
+    write(out / "train.extxyz", frames, format="extxyz")
+    back = read(out / "train.extxyz", index=":")
+    assert len(back) == len(frames) and not held_ids & {fid(a) for a in back}
+    assert all(np.allclose(x.get_forces(), y.get_forces(), atol=1e-6) for x, y in zip(back, frames))
+    sidecar = dict(sidecar0)
+    sidecar.update(
+        path=str((out / "train.extxyz").resolve()),
+        sha256=hashlib.sha256((out / "train.extxyz").read_bytes()).hexdigest(),
+        augmentation={
+            "source_sha256": sidecar0["sha256"],
+            "rounds": ["round-2-surf-phonon", "round-2-surf-phonon-ti", "round-2-phonon-volumes"],
+            "frames_once": len(once),
+            "frames_repeated": len(many),
+            "repeat": n,
+            "heldout": sorted(held_ids),
+        },
+    )
+    (out / "train.extxyz.manifest.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+    (W / "variant-env" / f"{name}.env").write_text(f"export FT_DATA={out}\nexport FT_SEED=3\n")
+    print(name, "entries", len(frames))

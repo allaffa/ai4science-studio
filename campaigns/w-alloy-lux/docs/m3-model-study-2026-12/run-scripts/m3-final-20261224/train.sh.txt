@@ -1,0 +1,37 @@
+#!/bin/bash
+# Final m3 retraining: pretrained model refitted to a 6 A cutoff and 16 radial functions, batch 2, on the complete DFT corpus.
+# Exports the training set when the job starts, trains seeds 3-6 (one GPU each), then scores them on validation.
+set -uo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8
+W=$R/m3-final-20261224
+C=$R/dft-corpus
+S=$R/m3-size-20261224
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python XALT_EXECUTABLE_TRACKING=no
+export WALLOY_STAGE_DIR=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/stages
+mkdir -p "$W/models" "$W/variant-env"
+if [[ ! -s $W/data/train.extxyz ]]; then
+  MATSIM_AGENTS_REPO=$D/matsim-agents "$MATSIM_PY" "$WALLOY_STAGE_DIR/../deployments-lux/campaigns/dft-rounds/dft_corpus.py" export "$C" "$W/data" || exit 1
+fi
+export MATSIM_AGENTS_REPO=$D/matsim-agents-exp-smooth PROJECT_ROOT=$D/matsim-agents-exp-smooth
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export FT_DATA=$W/data FT_INIT=$D/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+export WALLOY_RECIPE_METADATA=$R/fresh-ensemble-full-best6-20261220T231313/finetune-ensemble/models/model-m3
+export FT_OUT=$W/models FT_VARIANT_ENV_DIR=$W/variant-env FT_VARIANTS="" FT_SKIP_EVAL=1
+export FT_MAGNETIC_ELEMENTS=Cr FT_READOUT=node_sum WALLOY_HPO=1
+for s in 3 4 5 6; do
+  { sed -e '/FT_DATA/d' -e '/FT_SEED/d' "$R/m3-batch-20261224/variant-env/batch2-s3.env"
+    printf '%s\n' "export FT_DATA=$FT_DATA" "export FT_SEED=$s" "init=$S/init/init-ft-r6" "MAX_NEIGHBOURS=200"; } > "$FT_VARIANT_ENV_DIR/final-r6-s$s.env"
+  FT_VARIANTS+="final-r6-s$s:1.0:2 "
+done
+bash "$WALLOY_STAGE_DIR/monitor_finetune.sh"; rc=$?
+source /sw/lux/init/profile
+module reset
+module load rocm/7.14.0 gcc/14.4.0 mpich/5.0.1 miniforge3/26.3.2-3
+export OMP_NUM_THREADS=16 PYTHONPATH=$MATSIM_AGENTS_REPO/src:$HYDRAGNN_DIR
+for m in "$W"/models/model-*; do
+  [[ -s $m/ft_model.pk && ! -e $m/train-checkpoint.pt ]] && "$MATSIM_PY" "$S/score_val.py" "${m##*/model-}=$m" 2> /dev/null | grep '^{' &
+done > "$W/validation-scores.jsonl"
+wait
+cat "$W/validation-scores.jsonl"
+exit $rc

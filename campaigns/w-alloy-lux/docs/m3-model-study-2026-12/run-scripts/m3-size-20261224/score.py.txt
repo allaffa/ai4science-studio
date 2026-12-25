@@ -1,0 +1,42 @@
+"""Force error relative to the DFT force, trained against unseen frames: score.py NAME=MODEL_DIR ..."""
+
+import json
+import sys
+import warnings
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.io import read
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+from matsim_agents.core.magnetic_labels import evaluation_probe  # noqa: E402
+
+R = Path(__file__).parents[1]
+base = yaml.safe_load((R / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+sets = {
+    "unseen hot": read(R / "m3-hot-20261222/hot-test.extxyz", index=":"),
+    "trained hot": read(R / "m3-full-once-20261223/round-2-hot2.labelled.extxyz", index="::5"),
+    "unseen displaced": read(R / "m3-unique-20261223/disp-test.extxyz", index=":"),
+}
+for spec in sys.argv[1:]:
+    name, logdir = spec.split("=", 1)
+    cap = json.loads((Path(logdir) / "newhead.json").read_text())["max_neighbours"]
+    calc = make_mlip_calculator({**base, "logdir": logdir, "max_neighbours": cap})
+    row = {"name": name}
+    for label, frames in sets.items():
+        groups = defaultdict(list)
+        for i, a in enumerate(frames):
+            p = evaluation_probe(a)
+            p.set_constraint()
+            p.calc = calc
+            t = a.get_forces(apply_constraint=False)
+            key = (a.get_chemical_formula(), a.info["temperature_K"]) if label == "unseen hot" else i
+            groups[key].append((np.abs(p.get_forces() - t).mean(), np.abs(t).mean()))
+        rel = [np.mean([x[0] for x in v]) / np.mean([x[1] for x in v]) for v in groups.values()]
+        row[label] = {"mean": float(np.mean(rel)), "max": float(np.max(rel)), "mae": float(np.mean([x[0] for v in groups.values() for x in v]))}
+        if label == "unseen hot":
+            row["passed"] = f"{sum(x <= 0.1 for x in rel)}/{len(rel)}"
+    print(json.dumps(row), flush=True)

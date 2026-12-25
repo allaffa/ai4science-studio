@@ -1,0 +1,47 @@
+"""m3full-v2x{75,150} plus the strained ground-state cells of the pure elements repeated as often as the displaced-atom frames."""
+
+import hashlib
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+from ase.io import read, write
+
+W = Path(__file__).parent
+SRC = W.parent / "m3-full-v2-20261222"
+PAT = re.compile(r"r\d-el-([A-Z][a-z]?)\d+-(bcc|hcp)-strain-(xx|yy|zz|yz|xz|xy|tet|ca)-[pm]\d+-(nm|afm|fm)")
+GROUND = {"Hf": ("hcp", "nm"), "Ti": ("hcp", "nm"), "Cr": ("bcc", "afm")}
+heldout = {a.info["frame_id"] for a in read(SRC / "heldout.extxyz", index=":")}
+
+for n in (75, 150):
+    old = SRC / "data" / f"m3full-v2x{n}"
+    out = W / "data" / f"strain-x{n}"
+    out.mkdir(parents=True)
+    for item in old.iterdir():
+        if item.name not in ("train.extxyz", "train.extxyz.manifest.json"):
+            (out / item.name).symlink_to(item.resolve())
+    frames = read(old / "train.extxyz", index=":")
+    count = Counter(a.info["frame_id"] for a in frames)
+    first = {}
+    for a in frames:
+        first.setdefault(a.info["frame_id"], a)
+    extra, chosen = [], Counter()
+    for fid, a in first.items():
+        m = PAT.fullmatch(fid)
+        if m and (m[2], m[4]) == GROUND.get(m[1], ("bcc", "nm")):
+            extra += [a] * max(0, n - count[fid])
+            chosen[f"{m[1]}-{m[3]}"] += 1
+    print(n, "strained frames", sum(chosen.values()), dict(sorted(chosen.items())), "extra entries", len(extra))
+    assert {k.split("-")[0] for k in chosen} >= {"W", "Ta", "Mo", "V", "Cr", "Hf"}
+    frames += extra
+    write(out / "train.extxyz", frames, format="extxyz")
+    back = read(out / "train.extxyz", index=":")
+    assert len(back) == len(frames) and not heldout & {a.info["frame_id"] for a in back}
+    assert all(np.allclose(x.get_stress(), y.get_stress(), atol=1e-7) for x, y in zip(back[-len(extra):], extra))
+    sidecar = json.loads((old / "train.extxyz.manifest.json").read_text())
+    sidecar["augmentation"] = {**sidecar["augmentation"], "strained_frames_repeated_to": n, "from": str(old)}
+    sidecar.update(path=str((out / "train.extxyz").resolve()), sha256=hashlib.sha256((out / "train.extxyz").read_bytes()).hexdigest())
+    (out / "train.extxyz.manifest.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+    print("  entries", len(frames))

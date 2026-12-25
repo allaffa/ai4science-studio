@@ -1,0 +1,44 @@
+"""Stop the 45 min hang killers of running jobs from killing healthy stress steps.
+
+They judge silence by the mtime of pw.out. This touches a silent pw.out until it has not grown for LIMIT minutes.
+Run: keepalive.py <round dir> ...   Ends when no r2-dg / r2-disp3 job is left.
+"""
+
+import glob
+import os
+import subprocess
+import sys
+import time
+
+LIMIT = 120 * 60
+seen = {}
+
+
+def in_stress_step(p, last_growth):
+    result = os.path.dirname(p) + "/result.json"
+    if os.path.exists(result) and os.stat(result).st_mtime >= last_growth:
+        return False  # ended; an older result.json is of the previous try
+    with open(p, errors="replace") as f:
+        return "convergence has been achieved" in f.read()
+
+
+while True:
+    now = time.time()
+    names = subprocess.run(["squeue", "-h", "-u", os.environ["USER"], "-o", "%j"], capture_output=True, text=True)
+    if names.returncode == 0 and not any(n.startswith(("r2-dg", "r2-disp3")) for n in names.stdout.split()):
+        break
+    for round_dir in sys.argv[1:]:
+        for p in glob.glob(round_dir + "/runs/*/pw.out"):
+            try:
+                s = os.stat(p)
+            except FileNotFoundError:
+                continue
+            key = (s.st_ino, s.st_size)
+            if p not in seen or seen[p][0] != key:
+                seen[p] = (key, s.st_mtime)
+            quiet = now - s.st_mtime
+            if 20 * 60 < quiet < 60 * 60 and now - seen[p][1] < LIMIT and in_stress_step(p, seen[p][1]):
+                os.utime(p)
+                print(time.strftime("%F %T"), os.path.basename(os.path.dirname(p)), f"no output for {(now - seen[p][1]) / 60:.0f} min, kept", flush=True)
+    time.sleep(120)
+print(time.strftime("%F %T"), "no jobs left, stopped", flush=True)

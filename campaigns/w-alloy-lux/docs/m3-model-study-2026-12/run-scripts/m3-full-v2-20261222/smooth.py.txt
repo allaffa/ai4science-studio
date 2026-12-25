@@ -1,0 +1,40 @@
+"""Is the model's force smooth in a displacement? smooth.py NAME=MODEL_DIR ... (CPU fp64)."""
+
+import json
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.build import bulk
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+
+W = Path(__file__).parent
+base = yaml.safe_load((W.parent / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+U = np.array([0.0025, 0.005, 0.01, 0.015, 0.02, 0.03, 0.04, 0.06])
+cells = {"W": 3.184, "Ta": 3.319, "V": 2.997, "Mo": 3.163}
+for spec in sys.argv[1:]:
+    label, logdir = spec.split("=", 1)
+    cfg = json.loads((Path(logdir) / "config.json").read_text())["NeuralNetwork"]["Architecture"]
+    print("==", label, {k: cfg.get(k) for k in ("mpnn_type", "radius", "max_neighbours", "envelope_exponent", "radial_type", "num_radial", "distance_transform", "activation_function", "num_conv_layers", "hidden_dim", "enable_interatomic_potential")})
+    calc = make_mlip_calculator({**base, "logdir": logdir})
+    print("force constant -F/u (eV/A^2) of one displaced atom; constant for a smooth, harmonic model")
+    print("cell        3rd shell  " + "".join(f"{u:>9.4f}" for u in U))
+    for el, a0 in cells.items():
+        for s in (0.0, 0.01, 0.02):
+            a = a0 * (1 + s)
+            at = bulk(el, "bcc", a=a, cubic=True).repeat((3, 3, 3))
+            at.calc = calc
+            k = []
+            for u in U:
+                f = []
+                for sign in (1, -1):
+                    b = at.copy()
+                    b.calc = calc
+                    b.positions[0, 0] += sign * u
+                    f.append(sign * b.get_forces()[0, 0])
+                k.append(-np.mean(f) / u)
+            print(f"{el:3s} {100 * s:+.0f} %   {a * 2**0.5:8.3f} A " + "".join(f"{x:9.2f}" for x in k))

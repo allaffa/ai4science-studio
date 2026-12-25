@@ -1,0 +1,57 @@
+"""Read-only: small-displacement coverage of alloys/defects in the corpus, and QE cost per frame by size."""
+
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+from ase.io import read
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+frames = {a.info["frame_id"]: a for a in read(FT / "training/full-train-20261218-clean/data/train.extxyz", index=":")}
+
+
+def kind(a):
+    n = len(set(a.get_chemical_symbols()))
+    if a.info["family"] == "def" or "def" in a.info["set"]:
+        return "defect"
+    return {1: "pure", 2: "binary", 3: "ternary"}.get(n, "4+ elements")
+
+
+def variant(fid):
+    m = re.search(r"-(eq|eos|strain|rat|disp|phon|relax|vac|sia|int|slab)[^-]*", fid)
+    return m.group(1) if m else "other"
+
+
+table, fmax, systems = defaultdict(Counter), defaultdict(list), defaultdict(set)
+for fid, a in frames.items():
+    k = kind(a)
+    table[k][variant(fid)] += 1
+    fmax[k].append(np.linalg.norm(a.get_forces(), axis=1).max())
+    systems[k].add("-".join(sorted(set(a.get_chemical_symbols()))))
+print("unique corpus frames", len(frames))
+for k in table:
+    f = np.array(fmax[k])
+    print(f"{k:12s} n={len(f):5d} variants={dict(table[k])} fmax median {np.median(f):.2f}, <0.3 eV/A: {(f < 0.3).sum()}  chemical systems {len(systems[k])}")
+ids = defaultdict(list)
+for fid, a in frames.items():
+    ids[kind(a)].append(fid)
+for k in ("binary", "ternary", "defect"):
+    print(k, "examples:", sorted(ids[k])[:: max(1, len(ids[k]) // 8)][:9])
+
+for rd in ("round-0", "round-2-surf-phonon"):
+    t = defaultdict(list)
+    for r in list((FT / rd / "runs").glob("*/result.json"))[:900]:
+        rec = json.loads(r.read_text())
+        w = next((rec[x] for x in ("wall_s", "wall_time_s", "elapsed_s", "wall_seconds") if x in rec), None)
+        if w is None:
+            continue
+        spin = "spin" if rec.get("magmoms_muB") is not None else "nm"
+        t[len(rec["forces_eV_per_A"]), spin].append(w / 3600)
+    if not t:
+        print(rd, "result keys", list(rec))
+    for key in sorted(t):
+        v = np.array(t[key])
+        print(rd, key, f"n={len(v)} GPU-hours/frame median {np.median(v):.2f} p90 {np.quantile(v, 0.9):.2f}")

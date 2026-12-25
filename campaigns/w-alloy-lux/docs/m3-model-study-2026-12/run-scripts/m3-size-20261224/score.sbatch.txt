@@ -1,0 +1,33 @@
+#!/bin/bash
+#SBATCH -A lrn130
+#SBATCH -p batch
+#SBATCH -N 1
+#SBATCH --gpus-per-node=8
+#SBATCH --exclusive
+#SBATCH -t 01:00:00
+#SBATCH -J m3-size-score
+#SBATCH -o /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-size-20261224/logs/%x-%j.out
+set -uo pipefail
+source /sw/lux/init/profile
+module reset
+module load rocm/7.14.0 gcc/14.4.0 mpich/5.0.1 miniforge3/26.3.2-3
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8 W=$D/runs/walloy-20261218-r8/m3-size-20261224
+export XALT_EXECUTABLE_TRACKING=no OMP_NUM_THREADS=4 HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials PYTHONPATH=$D/matsim-agents-exp-smooth/src:$D/HydraGNN-smooth-vvnorm
+mkdir -p "$W/score"
+i=0
+for m in "$R"/m3-batch-20261224/models/model-batch* "$W"/models/model-*; do
+  v=${m##*/model-}
+  # A model still in training has a checkpoint of its last epoch.
+  [[ -s $m/ft_model.pk && ! -e $m/train-checkpoint.pt ]] || { echo "not finished: $v"; continue; }
+  HIP_VISIBLE_DEVICES=$(( i++ % 8 )) "$D/matsim-agents/.venv/bin/python" "$W/score.py" "$v=$m" > "$W/score/$v.json" 2> "$W/score/$v.err" &
+done
+wait
+"$D/ci-venv/bin/python" - "$W" <<'EOF'
+import glob, json, sys
+rows = [json.loads(t) for p in glob.glob(sys.argv[1] + "/score/*.json") if (t := open(p).read().strip())]
+print(f"{'model':28s} unseen hot  worst  pass  trained hot  unseen displaced")
+for r in sorted(rows, key=lambda r: r["unseen hot"]["mean"]):
+    print(f"{r['name']:28s} {r['unseen hot']['mean']:9.1%} {r['unseen hot']['max']:7.1%}  {r['passed']}  {r['trained hot']['mean']:9.1%}  {r['unseen displaced']['mean']:9.1%}")
+EOF

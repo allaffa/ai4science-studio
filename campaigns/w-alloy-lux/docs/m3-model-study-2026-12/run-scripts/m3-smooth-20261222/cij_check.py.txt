@@ -1,0 +1,58 @@
+"""Elastic constants from the strained training frames, DFT vs models: cij_check.py NAME=MODEL_DIR ... (clamped ions, CPU fp64)."""
+
+import re
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.io import read
+from ase.units import GPa
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+from matsim_agents.core.magnetic_labels import evaluation_probe  # noqa: E402
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+W = Path(__file__).parent
+base = yaml.safe_load((W.parent / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+corpus = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data"
+frames = {}
+for n in ("train", "validation"):
+    for a in read(corpus / f"{n}.extxyz", index=":"):
+        frames.setdefault(a.info["frame_id"], a)
+models = {"DFT": None}
+for spec in sys.argv[1:]:
+    label, logdir = spec.split("=", 1)
+    models[label] = make_mlip_calculator({**base, "logdir": logdir})
+ROW = {"xx": 0, "yy": 1, "zz": 2, "yz": 3}
+
+
+def stress(a, calc):
+    if calc is None:
+        return a.get_stress() / GPa
+    p = evaluation_probe(a)
+    p.calc = calc
+    return p.get_stress() / GPa
+
+
+for el, lat in (("W", "bcc"), ("Ta", "bcc"), ("Mo", "bcc"), ("V", "bcc"), ("Hf", "hcp"), ("Hf", "bcc")):
+    pat = re.compile(rf"r0-el-{el}54-{lat}-strain-(xx|zz|yz)-p(\d+)-nm")
+    print(f"== {el} {lat}   " + "".join(f"{k:>10}" for k in models))
+    for fid in sorted(frames):
+        m = pat.fullmatch(fid)
+        minus = fid.replace(f"-p{m[2]}-", f"-m{m[2]}-") if m else None
+        if minus not in frames:
+            continue
+        # Same cell at +e and -e: the strain comes from the cells themselves.
+        a, b = frames[fid], frames[minus]
+        mid = (a.cell.array + b.cell.array) / 2
+        g = np.linalg.solve(mid, a.cell.array - b.cell.array)
+        e = (g + g.T) / 2
+        c = m[1]
+        de = 2 * e[1, 2] if c == "yz" else e[ROW[c], ROW[c]]
+        d = {k: (stress(a, v) - stress(b, v)) / de for k, v in models.items()}
+        want = {"xx": (("C11", 0), ("C12", 1), ("C13", 2)), "zz": (("C33", 2), ("C13", 0)), "yz": (("C44", 3),)}[c]
+        for name, i in want:
+            print(f"   {name} ({c} {int(m[2]) / 10:.1f}%) " + "".join(f"{d[k][i]:10.1f}" for k in models))

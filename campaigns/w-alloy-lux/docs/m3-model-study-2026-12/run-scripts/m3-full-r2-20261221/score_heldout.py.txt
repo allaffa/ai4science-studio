@@ -1,0 +1,45 @@
+"""Score models on the held-out displaced-atom frames: score_heldout.py NAME=MODEL_DIR ... (CPU fp64)."""
+
+import sys
+import tempfile
+import warnings
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.io import read
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+
+W = Path(__file__).parent
+base = yaml.safe_load((W.parent / "gate-triage-20261221/m3-eval.yaml").read_text())
+base = base.get("mlip", base)
+frames = read(W / "heldout-phonon.extxyz", index=":")
+names = [a.info["frame_id"].replace("r2-el-", "").replace("-phon", "").replace("-nm", "") for a in frames]
+table, rmse = {}, {}
+for spec in sys.argv[1:]:
+    label, logdir = spec.split("=", 1)
+    ratios, errs = [], {}
+    for a in frames:
+        el = a.get_chemical_symbols()[0]
+        cfg = {**base, "logdir": logdir}
+        if el == "Cr":  # the held-out Cr labels are nonmagnetic
+            cfg["magnetic_moments"] = {"Cr": 0.0}
+        dft = a.get_forces()
+        m = a.copy()
+        if el == "Cr":
+            m.set_initial_magnetic_moments(np.zeros(len(m)))
+        m.calc = CALC.setdefault((label, el == "Cr"), None) if False else make_mlip_calculator(cfg)
+        f = m.get_forces()
+        ratios.append(f[0] @ dft[0] / (dft[0] @ dft[0]))
+        errs.setdefault(el, []).append(((f - dft) ** 2).mean() / (dft**2).mean())
+    table[label] = ratios
+    rmse[label] = {k: float(np.sqrt(np.mean(v))) for k, v in errs.items()}
+print("restoring-force ratio model/DFT (1 = exact)")
+print(f"{'frame':26s}" + "".join(f"{k:>16s}" for k in table))
+for i, n in enumerate(names):
+    print(f"{n:26s}" + "".join(f"{table[k][i]:16.2f}" for k in table))
+print("relative force rmse, all atoms (0 = exact)")
+for el in next(iter(rmse.values())):
+    print(f"{el:26s}" + "".join(f"{rmse[k][el]:16.2f}" for k in rmse))

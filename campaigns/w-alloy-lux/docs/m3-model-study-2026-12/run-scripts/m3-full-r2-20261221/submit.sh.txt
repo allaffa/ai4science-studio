@@ -1,0 +1,23 @@
+#!/bin/bash
+# Submit the m3 retraining: same settings as walloy-ensemble-0 (498936), new data, new output directory.
+set -euo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+W=$D/runs/walloy-20261218-r8/m3-full-r2-20261221
+export MATSIM_AGENTS_REPO=$D/matsim-agents-pin-df954020
+export PROJECT_ROOT=$MATSIM_AGENTS_REPO
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python
+export HYDRAGNN_DIR=$D/HydraGNN-e4b-frozen-81d5b883
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export XALT_EXECUTABLE_TRACKING=no
+export WALLOY_STAGE_DIR=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/stages
+export FT_DATA=$W/data/m3full-r2x50
+export FT_INIT=$D/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+export WALLOY_RECIPE_METADATA=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/fresh-ensemble-full-best6-20261220T231313/finetune-ensemble/models/model-m3
+export FT_OUT=$W/models
+export FT_VARIANT_ENV_DIR=$W/variant-env
+export FT_VARIANTS="m3full-r2x10:1.0:2 m3full-r2x50:1.0:2 m3full-r2x200:1.0:2"
+export FT_SKIP_EVAL=1 FT_MAGNETIC_ELEMENTS=Cr FT_READOUT=node_sum
+mkdir -p "$W/logs" "$FT_OUT"
+sbatch --parsable -A lrn130 -p batch -N 1 --gpus-per-node=8 --exclusive -t 04:00:00 \
+  -J walloy-m3-full-r2 -o "$W/logs/%x-%j.out" -e "$W/logs/%x-%j.err" --export=ALL \
+  "$WALLOY_STAGE_DIR/monitor_finetune.sh"

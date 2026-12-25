@@ -1,0 +1,29 @@
+#!/bin/bash
+#SBATCH -A lrn130
+#SBATCH -p batch
+#SBATCH -N 1
+#SBATCH --gpus-per-node=8
+#SBATCH --exclusive
+#SBATCH -t 02:00:00
+#SBATCH -J r3-hot-md
+#SBATCH -o /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/hot-round3-20261222/%x-%j.out
+# Constant-pressure MD of every seed, one process per GPU.
+set -euo pipefail
+source /sw/lux/init/profile
+module reset
+module load rocm/7.14.0 gcc/14.4.0 mpich/5.0.1 miniforge3/26.3.2-3
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+W=$D/runs/walloy-20261218-r8/hot-round3-20261222
+export XALT_EXECUTABLE_TRACKING=no OMP_NUM_THREADS=4
+export HYDRAGNN_DIR=$D/HydraGNN-e4b-frozen-81d5b883
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export PYTHONPATH=$D/matsim-agents-pin-8eee5906/src:$HYDRAGNN_DIR
+pids=()
+for g in 0 1 2 3 4 5 6 7; do
+  HIP_VISIBLE_DEVICES=$g "$D/matsim-agents/.venv/bin/python" "$W/build_hot.py" md "$g" 8 > "$W/md-$g.log" 2>&1 &
+  pids+=($!)
+done
+rc=0
+for p in "${pids[@]}"; do wait "$p" || rc=1; done
+grep -hE ' K: |no snapshot|Error' "$W"/md-?.log || true
+exit $rc

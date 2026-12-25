@@ -1,0 +1,60 @@
+"""Rank completed models by qualification, physical validation terms and held-out hot-frame error."""
+
+import json
+import math
+import sys
+from pathlib import Path
+
+W = Path(__file__).parent
+
+
+def read(path):
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def term(h, key):
+    return float(h["validation_metrics"][key]["rmse"])
+
+
+rows = []
+for model in sorted((W / "models").glob("model-full-*")):
+    name = model.name.removeprefix("model-")
+    qdir = W / f"qualification-{name}"
+    history = read(model / "training-history.json")
+    q = read(qdir / "qualification.json")
+    hot = read(qdir / "hot-eval.json")
+    if history is None or q is None:
+        print(name, "incomplete")
+        continue
+    epoch = history["epochs"][history["best_epoch"] - 1]
+    groups = list(hot["groups"].values()) if hot else []
+    passed = sum(check["passed"] is True for crystal in q["crystals"].values() for check in crystal["checks"])
+    total = sum(len(crystal["checks"]) for crystal in q["crystals"].values())
+    force = sum(group["force_mae_eV_per_A"] for group in groups) / len(groups) if groups else math.inf
+    force_max = max((group["force_mae_eV_per_A"] for group in groups), default=math.inf)
+    pressure = max((abs(group["pressure_error_GPa"]) for group in groups), default=math.inf)
+    md = all(group.get("md", {}).get("stable", False) for group in groups) if groups else False
+    metrics = epoch["validation_metrics"]
+    row = {
+        "name": name,
+        "checks": f"{passed}/{total}",
+        "validation_loss": epoch["validation_loss"],
+        "force_rmse_eV_A": term(epoch, "forces"),
+        "stress_rmse_GPa": term(epoch, "stress"),
+        "shear_stress_rmse_GPa": term(epoch, "shear_stress"),
+        "energy_rmse_meV_atom": term(epoch, "energy"),
+        "hot_force_mae_eV_A": force,
+        "hot_force_max_eV_A": force_max,
+        "hot_pressure_max_GPa": pressure,
+        "hot_md_stable": md,
+        "best_epoch": history["best_epoch"],
+    }
+    # Qualification safety first, then unseen forces, stress and the reported validation objective.
+    row["rank_key"] = (not q["passed"], force_max / 0.02, force / 0.02, pressure, -passed,
+                       row["stress_rmse_GPa"], row["shear_stress_rmse_GPa"], row["validation_loss"])
+    rows.append(row)
+
+for rank, row in enumerate(sorted(rows, key=lambda x: x["rank_key"]), 1):
+    row["rank"] = rank
+    del row["rank_key"]
+print(json.dumps(sorted(rows, key=lambda x: x["rank"]), indent=2))

@@ -1,0 +1,70 @@
+"""m3full-v2x150 plus the hot training frames (repeated) and the strained ground-state cells repeated up to a target count."""
+
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+from ase.io import read, write
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+W = Path(__file__).parent
+SRC = W.parent / "m3-full-v2-20261222"
+OLD = SRC / "data/m3full-v2x150"
+HOT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-hot"
+VARIANTS = {"h10e0": (10, 0), "h10e10": (10, 10), "h10e30": (10, 30), "h40e10": (40, 10)}
+PAT = re.compile(r"r\d-el-([A-Z][a-z]?)\d+-(bcc|hcp)-strain-(xx|yy|zz|yz|xz|xy|tet|ca)-[pm]\d+-(nm|afm|fm)")
+GROUND = {"Hf": ("hcp", "nm"), "Ti": ("hcp", "nm"), "Cr": ("bcc", "afm")}
+
+labelled = W / "round-2-hot.labelled.extxyz"
+p = subprocess.run([sys.executable, str(D / "matsim-agents-pin-df954020/scripts/datasets/near_equilibrium_qe.py"), "collect",
+                    "--structures", str(HOT / "structures.extxyz"), "--workdir", str(HOT / "runs"), "--out", str(labelled)],
+                   capture_output=True, text=True, check=False)
+print("collect rc", p.returncode, p.stdout[-400:], p.stderr[-300:])
+hot = {a.info["frame_id"]: a for a in read(labelled, index=":")}
+test_ids = (HOT / "frames-test.txt").read_text().split()
+train_ids = [f for f in (HOT / "frames-train.txt").read_text().split() if f in hot]
+assert len(test_ids) == 12 and set(test_ids) <= set(hot) and not set(test_ids) & set(train_ids)
+info = {a.info["frame_id"]: a.info for a in read(HOT / "structures.extxyz", index=":")}
+for f, a in hot.items():
+    a.info["temperature_K"] = info[f]["temperature_K"]
+write(W / "hot-test.extxyz", [hot[f] for f in test_ids], format="extxyz")
+print("hot train", len(train_ids), "test", len(test_ids))
+
+base = read(OLD / "train.extxyz", index=":")
+assert hot[train_ids[0]].info["qe_physics_sha256"] == next(a for a in base if "-phonv-" in a.info["frame_id"]).info["qe_physics_sha256"]
+heldout = {a.info["frame_id"] for a in read(SRC / "heldout.extxyz", index=":")} | set(test_ids)
+count, first = Counter(), {}
+for a in base:
+    count[a.info["frame_id"]] += 1
+    first.setdefault(a.info["frame_id"], a)
+strained = []
+for f, a in first.items():
+    m = PAT.fullmatch(f)
+    if m and (m[2], m[4]) == GROUND.get(m[1], ("bcc", "nm")):
+        strained.append(a)
+print("strained", len(strained), "present now", sorted(Counter(count[a.info["frame_id"]] for a in strained).items()))
+keys = set(first[next(iter(first))].info)
+for name, (h, e) in VARIANTS.items():
+    out = W / "data" / name
+    out.mkdir(parents=True)
+    for item in OLD.iterdir():
+        if item.name not in ("train.extxyz", "train.extxyz.manifest.json"):
+            (out / item.name).symlink_to(item.resolve())
+    frames = base + [hot[f] for f in train_ids] * h
+    for a in strained:
+        frames += [a] * max(0, e - count[a.info["frame_id"]])
+    write(out / "train.extxyz", frames, format="extxyz")
+    back = read(out / "train.extxyz", index=":")
+    assert len(back) == len(frames) and not heldout & {a.info["frame_id"] for a in back}
+    assert all(np.allclose(x.get_forces(), y.get_forces(), atol=1e-6) for x, y in zip(back, frames))
+    sidecar = json.loads((OLD / "train.extxyz.manifest.json").read_text())
+    sidecar["augmentation"] = {**sidecar["augmentation"], "from": str(OLD), "hot_frames": train_ids, "hot_repeat": h,
+                               "strained_frames_repeated_to": e}
+    sidecar.update(path=str((out / "train.extxyz").resolve()), sha256=hashlib.sha256((out / "train.extxyz").read_bytes()).hexdigest())
+    (out / "train.extxyz.manifest.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+    print(name, "entries", len(frames))

@@ -1,0 +1,44 @@
+"""Score NAME=MODEL_DIR on clean pure-element and alloy-displacement tests (CPU fp64)."""
+
+import sys
+import warnings
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.io import read
+from ase.units import GPa
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+from matsim_agents.core.magnetic_labels import evaluation_probe  # noqa: E402
+
+W = Path(__file__).parent
+R = W.parent
+base = yaml.safe_load((R / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+frames = {
+    "pure": read(R / "m3-unique-20261223/heldout.extxyz", index=":"),
+    "alloy": read(R / "m3-unique-20261223/disp-test.extxyz", index=":"),
+}
+
+for spec in sys.argv[1:]:
+    label, logdir = spec.split("=", 1)
+    calc = make_mlip_calculator({**base, "logdir": logdir})
+    print(f"== {label}")
+    for group, values in frames.items():
+        force, rel, pressure = [], [], []
+        by_element = defaultdict(list)
+        for a in values:
+            p = evaluation_probe(a)
+            if "mag" in a.info and a.info["mag"] == "nm" and "Cr" in a.get_chemical_symbols():
+                p.set_initial_magnetic_moments(np.zeros(len(p)))
+            p.calc = calc
+            predicted, target = p.get_forces(), a.get_forces()
+            error = np.abs(predicted - target)
+            force.append(error.mean())
+            rel.append(np.sqrt(((predicted - target) ** 2).mean() / (target**2).mean()))
+            pressure.append(abs(p.get_stress()[:3].mean() - a.get_stress()[:3].mean()) / GPa)
+            by_element[a.get_chemical_symbols()[0]].append(error.mean())
+        print(f"  {group}: n={len(values)} force MAE={np.mean(force):.5f} eV/A; relative RMSE={np.mean(rel):.4f}; pressure MAE={np.mean(pressure):.3f} GPa")
+        print("    " + " ".join(f"{el}={np.mean(v):.5f}" for el, v in sorted(by_element.items())))

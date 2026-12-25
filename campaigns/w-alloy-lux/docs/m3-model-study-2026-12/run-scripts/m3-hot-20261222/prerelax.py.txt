@@ -1,0 +1,35 @@
+"""Pre-relax start cells with the smooth model, as starting geometries for DFT vc-relax: prerelax.py FRAME_ID ... (CPU fp64)."""
+
+import json
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.filters import FrechetCellFilter
+from ase.io import read
+from ase.optimize import FIRE
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+R = D / "runs/walloy-20261218-r8"
+E = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-equil"
+base = yaml.safe_load((R / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+calc = make_mlip_calculator({**base, "logdir": str(R / "m3-hot-20261222/models/model-hot-h10e10-s3")})
+starts = {a.info["frame_id"]: a for a in read(E / "structures.extxyz", index=":")}
+for fid in sys.argv[1:]:
+    a = starts[fid].copy()
+    v0, x0 = a.get_volume(), a.get_positions()
+    a.calc = calc
+    opt = FIRE(FrechetCellFilter(a), logfile=None, maxstep=0.05)
+    ok = opt.run(fmax=0.01, steps=600)
+    d = a.get_all_distances(mic=True)[np.triu_indices(len(a), 1)].min()
+    rid = fid.replace("-start-", "-relax-")
+    print(f"{rid}: converged {ok}, steps {opt.nsteps}, dV {a.get_volume() / v0 - 1:+.3f}, shortest distance {d:.2f} A")
+    assert ok and d > 1.9
+    (E / "restart" / f"{rid}.json").write_text(json.dumps(
+        {"source": "pre-relaxed with model-hot-h10e10-s3", "symbols": a.get_chemical_symbols(), "final_cell_A": a.cell.array.tolist(),
+         "final_positions_A": a.positions.tolist()}, indent=1) + "\n")

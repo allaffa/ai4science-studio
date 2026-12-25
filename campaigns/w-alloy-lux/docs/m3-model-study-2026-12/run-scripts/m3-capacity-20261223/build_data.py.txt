@@ -1,0 +1,28 @@
+"""Capacity test data: only the 40 hot training frames (x50) and one Cr frame for the moment head. Can the model fit them at all?"""
+
+import hashlib
+import json
+from pathlib import Path
+
+from ase.io import read, write
+
+W = Path(__file__).parent
+SRC = W.parent / "m3-hot-20261222"
+OLD = SRC / "data/h10e10"
+first = {}
+for a in read(OLD / "train.extxyz", index=":"):
+    first.setdefault(a.info["frame_id"], a)
+hot = [a for f, a in first.items() if "-hot-" in f]
+cr = next(a for f, a in first.items() if f.startswith("r0-el-Cr54-bcc-eq") and f.endswith("-afm"))
+assert len(hot) == 40
+out = W / "data/hotonly"
+out.mkdir(parents=True)
+for item in OLD.iterdir():
+    if item.name not in ("train.extxyz", "train.extxyz.manifest.json"):
+        (out / item.name).symlink_to(item.resolve())
+write(out / "train.extxyz", hot * 50 + [cr] * 8, format="extxyz")
+sidecar = json.loads((OLD / "train.extxyz.manifest.json").read_text())
+sidecar["augmentation"] = {"from": str(OLD), "capacity_test": "40 hot frames x50, one Cr frame x8"}
+sidecar.update(path=str((out / "train.extxyz").resolve()), sha256=hashlib.sha256((out / "train.extxyz").read_bytes()).hexdigest())
+(out / "train.extxyz.manifest.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+print("entries", len(hot) * 50 + 8)

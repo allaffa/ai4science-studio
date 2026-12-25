@@ -1,0 +1,13 @@
+#!/bin/bash
+# Record newly finished DFT every 30 min while labelling jobs are in the queue, and once more at the end.
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+C=$D/runs/walloy-20261218-r8/dft-corpus
+export MATSIM_AGENTS_REPO=$D/matsim-agents XALT_EXECUTABLE_TRACKING=no
+T=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/deployments-lux/campaigns/dft-rounds/dft_corpus.py
+while :; do
+  q=$(squeue -h -u "$USER" -o %j) && busy=$(grep -cE '^r2-(dg|disp|adef)' <<< "$q") || busy=1
+  echo "$(date '+%F %T') $("$D/matsim-agents/.venv/bin/python" "$T" update "$C" 2>&1 | grep -E 'recorded|Error|refused' | tail -1)"
+  (( busy == 0 )) && break
+  sleep 1800
+done
+echo "$(date '+%F %T') no labelling jobs left"

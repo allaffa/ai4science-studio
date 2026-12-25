@@ -1,0 +1,70 @@
+"""Why each converged DFT result is not in the current sets. Read-only."""
+
+import collections
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from ase.io import read
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+R = D / "runs/walloy-20261218-r8"
+C = Path(__file__).parent
+missing = json.loads((C / "audit-missing.json").read_text())
+sets = {"train": R / "m3-full-once-20261223/data/full-once/train.extxyz", "validation": R / "m3-full-once-20261223/data/full-once/validation.extxyz",
+        "hot-test": R / "m3-hot-20261222/hot-test.extxyz", "disp-test": R / "m3-unique-20261223/disp-test.extxyz", "heldout": R / "m3-unique-20261223/heldout.extxyz"}
+pool = collections.defaultdict(list)
+for k, p in sets.items():
+    for a in read(p, index=":"):
+        pool[a.get_chemical_formula()].append((k, a))
+old = {"old train": FT / "training/full-train-20261218-clean/data/train.extxyz", "old validation": FT / "training/full-train-20261218-clean/data/validation.extxyz",
+       "old heldout": R / "m3-full-v2-20261222/heldout.extxyz"}
+was = {k: {a.info["frame_id"] for a in read(p, index=":")} for k, p in old.items()}
+
+
+def same_geometry(a, b, tol=2e-3):
+    if a.get_chemical_symbols() != b.get_chemical_symbols() or np.abs(a.cell.array - b.cell.array).max() > tol:
+        return False
+    d = a.get_scaled_positions() - b.get_scaled_positions()
+    return np.abs((d - np.round(d)) @ a.cell.array).max() < tol
+
+
+def moments(a):
+    return np.abs(a.get_magnetic_moments()) if "magmoms" in a.calc.results else np.zeros(len(a))
+
+
+total = collections.Counter()
+signatures = collections.Counter()
+examples = {}
+for rnd, fids in missing.items():
+    d = R / "defect-gas-20261224/round-expanded" if rnd == "round-expanded" else FT / rnd
+    src = d / "structures.extxyz"
+    if not src.exists():
+        src = d / "candidates-unrelaxed.extxyz" if (d / "candidates-unrelaxed.extxyz").exists() else FT / "round-0/structures.extxyz"
+    geo = {a.info["frame_id"]: a for a in read(src, index=":")}
+    c = collections.Counter()
+    for f in fids:
+        rec = json.loads((d / "runs" / f / "result.json").read_text())
+        signatures[rnd, rec.get("qe_settings_sha256", "")[:8], (rec.get("qe_physics_sha256") or "")[:8]] += 1
+        if f not in geo:
+            c["no structure"] += 1
+            continue
+        a = geo[f]
+        twins = [(k, b) for k, b in pool[a.get_chemical_formula()] if same_geometry(a, b)]
+        m = np.abs(np.array(rec["magmoms_muB"])) if rec.get("magmoms_muB") is not None else np.zeros(len(a))
+        same = [k for k, b in twins if abs(rec["energy_eV"] - b.get_potential_energy()) / len(a) < 2e-4
+                and np.abs(np.array(rec["forces_eV_per_A"]) - b.get_forces()).max() < 2e-3 and np.abs(m - moments(b)).max() < 0.05]
+        where = next((k for k in was if f in was[k]), "never in any set")
+        kind = f"same calculation as a {same[0]} frame" if same else f"same geometry, other result as {sorted({k for k, _ in twins})}" if twins else "geometry in no set"
+        c[f"{where} | {kind}"] += 1
+        examples.setdefault((where, kind), f)
+    for k, v in c.items():
+        total[k] += v
+    print(rnd, len(fids), dict(c))
+print("\nTOTAL")
+for k, v in total.most_common():
+    print(f"{v:5d}  {k}")
+print("\nsettings", {str(k): v for k, v in signatures.items()})
+print("examples", {str(k): v for k, v in examples.items()})

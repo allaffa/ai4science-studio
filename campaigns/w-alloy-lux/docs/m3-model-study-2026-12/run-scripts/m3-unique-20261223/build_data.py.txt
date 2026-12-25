@@ -1,0 +1,106 @@
+"""Training set without repetition: every labelled frame exactly once per epoch.
+
+Sources: the original corpus, the displaced-atom, hot and alloy displaced-atom rounds. Held out: the earlier test
+frames, the hot test alloys, and every sixth relaxed cell of round-2-disp1 (all four frames of a cell together).
+"""
+
+import hashlib
+import json
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+from ase.io import read, write
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+W = Path(__file__).parent
+OLD = W.parent / "m3-hot-20261222/data/h10e10"
+DISP = FT / "round-2-disp1"
+
+labelled = W / "round-2-disp1.labelled.extxyz"
+p = subprocess.run([sys.executable, str(D / "matsim-agents-pin-df954020/scripts/datasets/near_equilibrium_qe.py"), "collect",
+                    "--structures", str(DISP / "structures.extxyz"), "--workdir", str(DISP / "runs"), "--out", str(labelled)],
+                   capture_output=True, text=True, check=False)
+assert p.returncode == 0, p.stdout[-400:] + p.stderr[-400:]
+disp = read(labelled, index=":")
+meta = json.loads((DISP / "manifest.json").read_text())["frames"]
+cells = sorted({meta[a.info["frame_id"]]["relaxed_from"] for a in disp})
+test_cells = set(cells[::6])
+disp_test = [a for a in disp if meta[a.info["frame_id"]]["relaxed_from"] in test_cells]
+write(W / "disp-test.extxyz", disp_test, format="extxyz")
+
+unique, repeats = {}, Counter()
+for a in read(OLD / "train.extxyz", index=":"):
+    unique.setdefault(a.info["frame_id"], a)
+    repeats[a.info["frame_id"]] += 1
+for a in disp:
+    if meta[a.info["frame_id"]]["relaxed_from"] not in test_cells:
+        assert a.info["frame_id"] not in unique
+        unique[a.info["frame_id"]] = a
+held = {a.info["frame_id"] for f in (W.parent / "m3-full-v2-20261222/heldout.extxyz", W.parent / "m3-hot-20261222/hot-test.extxyz",
+                                     OLD / "validation.extxyz", W / "disp-test.extxyz") for a in read(f, index=":")}
+assert not held & set(unique)
+def same_geometry(a, b, tol=2e-3):
+    if a.get_chemical_symbols() != b.get_chemical_symbols() or np.abs(a.cell.array - b.cell.array).max() > tol:
+        return False
+    d = a.get_scaled_positions() - b.get_scaled_positions()
+    return np.abs((d - np.round(d)) @ a.cell.array).max() < tol
+
+
+def moments(a):
+    return a.get_magnetic_moments() if "magmoms" in a.calc.results else np.zeros(len(a))
+
+
+def same_labels(a, b):
+    return (abs(a.get_potential_energy() - b.get_potential_energy()) / len(a) < 2e-4 and np.abs(a.get_forces() - b.get_forces()).max() < 2e-3
+            and np.abs(np.abs(moments(a)) - np.abs(moments(b))).max() < 0.05)
+
+
+# One calculation stored under two names (often a magnetic start that collapsed) would be a hidden repeat.
+by_formula, dropped = defaultdict(list), Counter()
+for f, a in list(unique.items()):
+    twin = next((b for b in by_formula[a.get_chemical_formula()] if same_geometry(a, b) and same_labels(a, b)), None)
+    if twin is None:
+        by_formula[a.get_chemical_formula()].append(a)
+    else:
+        dropped["Cr" if "Cr" in a.get_chemical_symbols() else "other"] += 1
+        del unique[f]
+print("dropped as the same calculation under another name:", dict(dropped))
+
+
+def clean(path, out_path):
+    """The frames of a test set whose geometry occurs nowhere in training, in any magnetic state."""
+    fr = read(path, index=":")
+    ok = [a for a in fr if not any(same_geometry(a, b) for b in by_formula[a.get_chemical_formula()])]
+    write(out_path, ok, format="extxyz")
+    print(f"{Path(path).name}: {len(ok)} of {len(fr)} frames are really unseen")
+    return ok
+
+
+frames = list(unique.values())
+out = W / "data/unique"
+out.mkdir(parents=True)
+for item in OLD.iterdir():
+    if not item.name.startswith(("train.extxyz", "validation.extxyz")):
+        (out / item.name).symlink_to(item.resolve())
+write(out / "train.extxyz", frames, format="extxyz")
+clean(OLD / "validation.extxyz", out / "validation.extxyz")
+if (OLD / "validation.extxyz.manifest.json").exists():
+    v = json.loads((OLD / "validation.extxyz.manifest.json").read_text())
+    v.update(path=str((out / "validation.extxyz").resolve()), sha256=hashlib.sha256((out / "validation.extxyz").read_bytes()).hexdigest())
+    (out / "validation.extxyz.manifest.json").write_text(json.dumps(v, indent=2) + "\n")
+clean(W.parent / "m3-full-v2-20261222/heldout.extxyz", W / "heldout.extxyz")
+assert len(clean(W.parent / "m3-hot-20261222/hot-test.extxyz", W / "hot-test.extxyz")) == 12
+assert len(clean(W / "disp-test.extxyz", W / "disp-test.extxyz")) == len(disp_test)
+back = read(out / "train.extxyz", index=":")
+assert max(Counter(a.info["frame_id"] for a in back).values()) == 1
+sidecar = json.loads((OLD / "train.extxyz.manifest.json").read_text())
+sidecar["augmentation"] = {"rule": "every frame once per epoch", "alloy_displacement_cells_held_out": sorted(test_cells)}
+sidecar.update(path=str((out / "train.extxyz").resolve()), sha256=hashlib.sha256((out / "train.extxyz").read_bytes()).hexdigest())
+(out / "train.extxyz.manifest.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+kind = Counter("hot" if "-hot-" in f else "alloy displaced" if "-rdisp" in f else "pure displaced" if "-phon" in f else "corpus" for f in unique)
+print("unique frames", len(frames), dict(kind), "| was", sum(repeats.values()), "entries, up to", max(repeats.values()), "per frame")
+print("held-out relaxed cells", sorted(test_cells), len(disp_test), "frames")

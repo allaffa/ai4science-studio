@@ -1,0 +1,18 @@
+#!/bin/bash
+# Score every comparable m3 model on the same validation, hot and displaced sets (login CPU, 10 at a time).
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo; R=$D/runs/walloy-20261218-r8; O=$R/m3-all-scores; mkdir -p "$O"
+source /sw/lux/init/profile > /dev/null 2>&1; module load gcc/14.4.0 > /dev/null 2>&1
+export LD_LIBRARY_PATH=$(dirname "$(gcc -print-file-name=libstdc++.so.6)"):$LD_LIBRARY_PATH XALT_EXECUTABLE_TRACKING=no OMP_NUM_THREADS=6
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials PYTHONPATH=$D/matsim-agents-exp-smooth/src:$D/HydraGNN-smooth-vvnorm
+T=$D/studio-pr50-docs/campaigns/w-alloy-lux/deployments-lux/campaigns/model-tests/score_models.py
+for f in m3-smooth-20261222 m3-strain-20261222 m3-hot-20261222 m3-unique-20261223 m3-full-once-20261223 m3-recipe-20261224 m3-batch-20261224 m3-size-20261224; do
+  for m in "$R/$f"/models/model-*; do
+    n=$f--${m##*/model-}
+    [[ -s $m/ft_model.pk && ! -e $m/train-checkpoint.pt && ! -s $O/$n.json ]] || continue
+    while (( $(jobs -rp | wc -l) >= 10 )); do wait -n; done
+    "$D/matsim-agents/.venv/bin/python" "$T" --config "$R/gate-triage-20261221/m3-eval.yaml" --set validation="$R/dft-corpus/sets/20261224b/validation.extxyz" \
+      --set hot="$R/m3-hot-20261222/hot-test.extxyz" --set displaced="$R/m3-unique-20261223/disp-test.extxyz" "$n=$m" 2> "$O/$n.err" | grep '^{' > "$O/$n.json" &
+  done
+done
+wait
+echo "scored $(find "$O" -name '*.json' -size +0 | wc -l), failed: $(find "$O" -name '*.json' -size 0 -printf '%f ')"

@@ -1,0 +1,81 @@
+"""Full corpus + finished round-2 frames, with the displaced-atom frames repeated 10, 50 or 200 times."""
+
+import hashlib
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.io import read, write
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+SRC = FT / "training/full-train-20261218-clean/data"
+W = Path(__file__).parent
+REPEATS = (10, 50, 200)
+# The smallest displacement and the [111] direction; Hf has no finished dx010 frame.
+HOLD = re.compile(r"-phon-(dx010|d111020)-")
+HOLD_HF = re.compile(r"-Hf54-hcp-phon-(dx030|d111020)-")
+
+ROUNDS = ("round-2-surf-phonon", "round-2-surf-phonon-ti")
+new = [a for r in ROUNDS for a in read(W / f"{r}.labelled.extxyz", index=":")]
+corpus = read(SRC / "train.extxyz", index=":")
+validation = read(SRC / "validation.extxyz", index=":")
+
+r2_physics = {a.info["qe_physics_sha256"] for a in new}
+known = {a.info.get("qe_physics_sha256") for a in corpus}
+assert len(r2_physics) == 1 and r2_physics <= known, "round 2 uses a QE method the corpus does not have"
+configs = [yaml.safe_load(sorted((FT / r / "jobs").glob("qe-gpu-*.yaml"))[-1].read_text()) for r in ("round-0", *ROUNDS)]
+for key in ("ecutwfc_ry", "ecutrho_ry", "occupations", "smearing", "degauss_ry", "functional"):
+    assert len({str(c[key]) for c in configs}) == 1, key
+for el in ("W", "Ta", "Mo", "V", "Cr", "Hf"):
+    assert len({c["pseudopotentials"][el] for c in configs}) == 1, el
+
+ids = {a.info["frame_id"] for a in corpus} | {a.info["frame_id"] for a in validation}
+assert not ids & {a.info["frame_id"] for a in new}, "a round-2 frame is already in the corpus"
+for a in new:
+    assert np.isfinite(a.get_forces()).all() and np.isfinite(a.get_potential_energy()), a.info["frame_id"]
+
+phonon = [a for a in new if "-phon-" in a.info["frame_id"]]
+slabs = [a for a in new if "-phon-" not in a.info["frame_id"]]
+held = [a for a in phonon if (HOLD_HF if "-Hf54-" in a.info["frame_id"] else HOLD).search(a.info["frame_id"])]
+held_ids = {a.info["frame_id"] for a in held}
+train_ph = [a for a in phonon if a.info["frame_id"] not in held_ids]
+element = lambda a: a.get_chemical_symbols()[0]
+print("phonon train", dict(Counter(map(element, train_ph))), "held out", dict(Counter(map(element, held))))
+print("slabs", dict(Counter(map(element, slabs))))
+write(W / "heldout-phonon.extxyz", held, format="extxyz")
+
+(W / "variant-env").mkdir(exist_ok=True)
+sidecar0 = json.loads((SRC / "train.extxyz.manifest.json").read_text())
+for n in REPEATS:
+    name = f"m3full-r2x{n}"
+    out = W / "data" / name
+    out.mkdir(parents=True)
+    for item in SRC.iterdir():
+        if item.name not in ("train.extxyz", "train.extxyz.manifest.json"):
+            (out / item.name).symlink_to(item)
+    frames = corpus + slabs + train_ph * n
+    write(out / "train.extxyz", frames, format="extxyz")
+    back = read(out / "train.extxyz", index=":")
+    assert len(back) == len(frames)
+    assert all(np.allclose(x.get_forces(), y.get_forces(), atol=1e-6) for x, y in zip(back, frames))
+    assert not held_ids & {a.info["frame_id"] for a in back}
+    sidecar = dict(sidecar0)
+    sidecar.update(
+        path=str((out / "train.extxyz").resolve()),
+        sha256=hashlib.sha256((out / "train.extxyz").read_bytes()).hexdigest(),
+        augmentation={
+            "source_sha256": sidecar0["sha256"],
+            "rounds": list(ROUNDS),
+            "slab_frames": len(slabs),
+            "phonon_frames": len(train_ph),
+            "phonon_repeat": n,
+            "heldout": sorted(held_ids),
+        },
+    )
+    (out / "train.extxyz.manifest.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+    (W / "variant-env" / f"{name}.env").write_text(f"export FT_DATA={out}\nexport FT_SEED=3\n")
+    print(name, "entries", len(frames))

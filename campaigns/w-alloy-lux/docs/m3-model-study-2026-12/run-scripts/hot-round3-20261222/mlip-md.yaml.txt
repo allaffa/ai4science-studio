@@ -1,0 +1,9 @@
+mlip:
+  backend: hydragnn
+  logdir: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-full-v2-20261222/models/model-m3full-v2x150
+  device: cuda
+  precision: fp64
+  max_neighbours: 80
+  checkpoint: ft_model.pk
+  magnetic_moments:
+    Cr: 0.914202

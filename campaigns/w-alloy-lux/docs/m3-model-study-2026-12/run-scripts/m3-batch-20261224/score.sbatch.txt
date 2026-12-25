@@ -1,0 +1,39 @@
+#!/bin/bash
+# Unseen hot alloys (no MD) and near-equilibrium tests for every model-batch* that finished training.
+#SBATCH -A lrn130
+#SBATCH -p batch
+#SBATCH -N 1
+#SBATCH --gpus-per-node=1
+#SBATCH --exclusive
+#SBATCH -t 01:00:00
+#SBATCH -J m3-batch-score
+#SBATCH -o /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-batch-20261224/logs/%x-%j.out
+set -uo pipefail
+source /sw/lux/init/profile
+module reset
+module load rocm/7.14.0 gcc/14.4.0 mpich/5.0.1 miniforge3/26.3.2-3
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8 W=$D/runs/walloy-20261218-r8/m3-batch-20261224
+DATA=$R/m3-full-once-20261223/data/full-once
+PY=$D/matsim-agents/.venv/bin/python
+export XALT_EXECUTABLE_TRACKING=no OMP_NUM_THREADS=8 HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials PYTHONPATH=$D/matsim-agents-pin-8eee5906/src:$D/HydraGNN-smooth-vvnorm
+mkdir -p "$W/quick"
+specs=()
+for m in "$W"/models/model-batch*; do
+  [[ -s $m/ft_model.pk ]] || { echo "not trained: $m"; continue; }
+  v=${m##*/model-}; specs+=("$v=$m")
+  sed "s#^  logdir: .*#  logdir: $m#" "$R/gate-triage-20261221/m3-eval.yaml" > "$W/quick/$v.yaml"
+  "$PY" "$D/matsim-agents-pin-8eee5906/scripts/diagnostics/mlip_hot_eval.py" --md-steps 0 --mlip-config "$W/quick/$v.yaml" \
+    --frames "$R/m3-hot-20261222/hot-test.extxyz" --training-dataset "$DATA/train.extxyz" --training-dataset "$DATA/validation.extxyz" \
+    --out "$W/quick/$v-hot.json" > "$W/quick/$v-hot.log" 2>&1 &
+done
+wait
+"$PY" "$R/m3-full-once-20261223/score_heldout.py" "${specs[@]}" > "$W/score.txt" 2> "$W/logs/score.err"
+"$PY" - "$W" <<'EOF'
+import glob, json, os, sys
+for p in sorted(glob.glob(sys.argv[1] + "/quick/*-hot.json")):
+    x = [g["force_mae_eV_per_A"] for g in json.load(open(p))["groups"].values()]
+    print(f"{os.path.basename(p)[:-9]:12s} hot force MAE mean {sum(x) / len(x):.3f} range {min(x):.3f}-{max(x):.3f}")
+EOF
+grep -E '^==|pure:|alloy:' "$W/score.txt"

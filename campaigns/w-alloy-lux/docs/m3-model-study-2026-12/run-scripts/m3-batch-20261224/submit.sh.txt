@@ -1,0 +1,26 @@
+#!/bin/bash
+# Batch size 1, 2, 4 against the batch-8 runs full-lr3e-5-w005-s3/s4; data, rate, warm-up and epochs are theirs: submit.sh SEED
+set -euo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8
+W=$R/m3-batch-20261224
+SEED=$1
+export MATSIM_AGENTS_REPO=$D/matsim-agents-exp-smooth PROJECT_ROOT=$D/matsim-agents-exp-smooth
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python XALT_EXECUTABLE_TRACKING=no
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export WALLOY_STAGE_DIR=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/stages
+export FT_DATA=$R/m3-full-once-20261223/data/full-once
+export FT_INIT=$D/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+export WALLOY_RECIPE_METADATA=$R/fresh-ensemble-full-best6-20261220T231313/finetune-ensemble/models/model-m3
+export FT_OUT=$W/models FT_VARIANT_ENV_DIR=$W/variant-env FT_VARIANTS="" FT_SKIP_EVAL=1
+export FT_MAGNETIC_ELEMENTS=Cr FT_READOUT=node_sum WALLOY_HPO=1
+mkdir -p "$W/logs" "$FT_OUT" "$FT_VARIANT_ENV_DIR"
+for b in 1 2 4; do
+  name=batch$b-s$SEED
+  sed -e '/FT_BATCH/d' "$R/m3-full-once-20261223/variant-env/full-lr3e-5-w005-s$SEED.env" > "$FT_VARIANT_ENV_DIR/$name.env"
+  echo "export FT_BATCH=$b" >> "$FT_VARIANT_ENV_DIR/$name.env"
+  FT_VARIANTS+="$name:1.0:2 "
+done
+sbatch --parsable -A lrn130 -p batch -N 1 --gpus-per-node=8 --exclusive -t 08:00:00 \
+  -J walloy-m3-batch -o "$W/logs/%x-%j.out" -e "$W/logs/%x-%j.err" --export=ALL \
+  "$WALLOY_STAGE_DIR/monitor_finetune.sh"

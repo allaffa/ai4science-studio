@@ -1,0 +1,69 @@
+"""Score models on the held-out displaced-atom frames: score_heldout.py NAME=MODEL_DIR ... (CPU fp64)."""
+
+import sys
+import warnings
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.io import read
+from ase.units import GPa
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+from matsim_agents.core.magnetic_labels import evaluation_probe  # noqa: E402
+
+W = Path(__file__).parent
+base = yaml.safe_load((W.parent / "gate-triage-20261221/m3-eval.yaml").read_text())
+base = base.get("mlip", base)
+frames = read(W / "heldout.extxyz", index=":")
+
+
+def group(a):
+    fid = a.info["frame_id"]
+    el = a.get_chemical_symbols()[0]
+    state = f"-{a.info['mag']}" if el == "Cr" else ""
+    return f"{el}{state} {'+1% strain' if '-phonv-p010-' in fid else 'earlier test'}"
+
+
+ratio, rel, mae, press = ({} for _ in range(4))
+labels = []
+for spec in sys.argv[1:]:
+    label, logdir = spec.split("=", 1)
+    labels.append(label)
+    calc = make_mlip_calculator({**base, "logdir": logdir})
+    r, e, m, p = [], defaultdict(list), defaultdict(list), defaultdict(list)
+    for a in frames:
+        probe = evaluation_probe(a)
+        if a.info.get("mag") == "nm" and "Cr" in probe.get_chemical_symbols():
+            probe.set_initial_magnetic_moments(np.zeros(len(probe)))
+        probe.calc = calc
+        f, dft = probe.get_forces(), a.get_forces()
+        i = int(np.argmax(np.linalg.norm(dft, axis=1)))  # the displaced atom
+        r.append(f[i] @ dft[i] / (dft[i] @ dft[i]))
+        g = group(a)
+        e[g].append(((f - dft) ** 2).mean() / (dft**2).mean())
+        m[g].append(np.abs(f - dft).mean())
+        p[g].append(abs(probe.get_stress()[:3].mean() - a.get_stress()[:3].mean()) / GPa)
+    ratio[label] = r
+    rel[label] = {k: float(np.sqrt(np.mean(v))) for k, v in e.items()}
+    mae[label] = {k: float(np.mean(v)) for k, v in m.items()}
+    press[label] = {k: float(np.mean(v)) for k, v in p.items()}
+
+
+def row(name, values, fmt):
+    print(f"{name:34s}" + "".join(f"{v:>10{fmt}}" for v in values))
+
+
+print(f"{'restoring-force ratio (1 = exact)':34s}" + "".join(f"{k:>10s}" for k in labels))
+for i, a in enumerate(frames):
+    row(a.info["frame_id"].replace("r2-el-", ""), [ratio[k][i] for k in labels], ".2f")
+for title, table, fmt in (
+    ("relative force rmse (0 = exact)", rel, ".2f"),
+    ("force MAE (eV/A)", mae, ".4f"),
+    ("pressure error (GPa)", press, ".2f"),
+):
+    print(title)
+    for g in table[labels[0]]:
+        row("  " + g, [table[k][g] for k in labels], fmt)

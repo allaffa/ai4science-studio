@@ -1,0 +1,20 @@
+#!/bin/bash
+# DFT labels with the watchdog, one node: submit_label_watch.sh <round dir> <frames file> <name> [sbatch options]
+set -euo pipefail
+R=$(readlink -f "$1"); export FRAMES_FILE=$(readlink -f "$2"); NAME=$3; shift 3
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+H=$D/runs/walloy-20261218-r8/hot-round3-20261222
+W=$D/runs/walloy-20261218-r8/m3-full-r2-20261221
+[[ -s $FRAMES_FILE && -s $R/structures.extxyz ]]
+export PROJECT_ROOT=$D/matsim-agents-round0-finish MATSIM_PY=$D/matsim-agents/.venv/bin/python
+export PSEUDO_DIR=$D/pslibrary-1.0.0-pbe-paw GPU_PW=$D/qe-release-2a3c7844/install-gpu/bin/pw.x
+export MODE=label GPUS_PER_FRAME=4 GPU_THREADS=8 XALT_EXECUTABLE_TRACKING=no QE_SEGMENT_SEC=80000
+export HANG_KILLER=$H/hang_killer.sh LABEL_WATCH=$H/label_watch.sh LABEL_JOB=$R/jobs/job-label-watch.sh
+if [[ ! -s $LABEL_JOB ]]; then
+  sed "s#^pw_wrapper: .*#pw_wrapper: $W/qe-step-rank-gpu.sh#" \
+    "$D/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-surf-phonon/jobs/job-surf-phonon.sh" > "$LABEL_JOB.$$"
+  mv -n "$LABEL_JOB.$$" "$LABEL_JOB"
+fi
+grep -q "^pw_wrapper: $W/qe-step-rank-gpu.sh" "$LABEL_JOB"
+sbatch --parsable -A lrn130 -p batch -N 1 --gpus-per-node=8 --exclusive -t 24:00:00 \
+  -J "$NAME" -o "$R/jobs/%x-%j.out" "$@" "$LABEL_WATCH" "$R"

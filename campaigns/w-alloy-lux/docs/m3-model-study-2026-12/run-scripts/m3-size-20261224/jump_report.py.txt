@@ -1,0 +1,28 @@
+"""Validation errors per frame of the epoch checkpoints saved in ~/snaprows by the 12-24 jump analysis."""
+
+import glob
+import json
+import os
+
+import numpy as np
+
+for s in (3, 4):
+    print("=== seed", s)
+    T = []
+    for p in sorted(glob.glob((f"jump-frames/decoder-tuned-s{s}-*.json"))):
+        if not os.path.getsize(p):
+            continue
+        r = json.load(open(p))["rows"]
+        f2, n, de = np.array([x["f2"] for x in r]), 3 * np.array([x["n"] for x in r]), np.array([x["de"] for x in r])
+        o = np.argsort(-f2)
+        t = o[:3]
+        rest = np.sqrt((f2.sum() - f2[t].sum()) / (n.sum() - n[t].sum()))
+        print(p[-11:-5], "F %.3f, without worst 3 %.3f, their share %.0f%%" % (np.sqrt(f2.sum() / n.sum()), rest, 100 * f2[t].sum() / f2.sum()),
+              "| E %.1f common %+.1f spread %.1f |" % (np.sqrt((de**2).mean()), de.mean(), de.std()),
+              [(r[i]["id"][3:40], r[i]["atom"], round(r[i]["fmax"], 1), round(r[i]["dft"], 1)) for i in o[:2]])
+        T.append((f2, de))
+    A = np.array([v[0] for v in T])
+    for k in np.argsort(-(A.max(0) - np.median(A, 0)))[:4]:
+        print("  swings most:", r[k]["id"], "force rmse %.2f to %.2f" % (np.sqrt(A[:, k].min() / n[k]), np.sqrt(A[:, k].max() / n[k])))
+    d = np.diff(np.array([v[1] for v in T]), axis=0)
+    print("  epoch-to-epoch energy change: common %.1f, frame-specific %.1f meV/atom" % (np.sqrt((d.mean(1) ** 2).mean()), np.sqrt(d.var(1).mean())))

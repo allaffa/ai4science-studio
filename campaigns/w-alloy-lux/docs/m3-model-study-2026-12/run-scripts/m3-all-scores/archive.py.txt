@@ -1,0 +1,47 @@
+"""Fill docs/m3-model-study-2026-12 in the PR 50 worktree: scripts as run, patches, jobs, training sets."""
+
+import collections
+import csv
+import hashlib
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+R = D / "runs/walloy-20261218-r8"
+S = D / "studio-pr50-docs/campaigns/w-alloy-lux/docs/m3-model-study-2026-12"
+folders = ["m3-full-r2-20261221", "m3-full-v2-20261222", "m3-smooth-20261222", "m3-strain-20261222", "m3-hot-20261222", "hot-round3-20261222", "m3-capacity-20261223", "m3-unique-20261223",
+           "m3-full-once-20261223", "m3-recipe-20261224", "m3-batch-20261224", "m3-size-20261224", "defect-gas-20261224", "alloy-defects-20261224", "dft-corpus", "m3-final-20261224", "m3-all-scores"]
+n = 0
+for f in folders:
+    for p in sorted((R / f).iterdir()):
+        if p.is_file() and p.suffix in (".py", ".sh", ".sbatch", ".yaml") and p.stat().st_size < 60_000 or p.name == "sources.json":
+            target = S / "run-scripts" / f / p.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, target)
+            n += 1
+print("scripts", n)
+(S / "patches").mkdir(exist_ok=True)
+for name, repo, old, new in (("hydragnn-smooth-vv-norm", "HydraGNN-smooth-vvnorm", "81d5b883", "659d621a"), ("matsim-agents-pin-smooth-hydragnn", "matsim-agents-exp-smooth", "7b56f37e", "c6fdc3e4")):
+    (S / "patches" / f"{name}.patch").write_text(subprocess.run(["git", "-C", str(D / repo), "diff", old, new], capture_output=True, text=True, check=True).stdout)
+groups = collections.OrderedDict()
+for line in (R / "m3-all-scores/sacct.txt").read_text().splitlines():
+    job, name, state, sec, nodes, submit = line.split("|")
+    rows = groups.setdefault("jobs", [])
+    rows.append([job, name, state.split()[0], submit, nodes, f"{int(sec) * int(nodes) / 3600:.2f}"])
+with open(S / "jobs.csv", "w", newline="") as f:
+    w = csv.writer(f, lineterminator="\n")
+    w.writerow(["job", "name", "state_2026-12-24T19", "submitted", "nodes", "node_hours_so_far"])
+    w.writerows(groups["jobs"])
+print("jobs", len(groups["jobs"]))
+sets = sorted({*R.glob("m3-*/data/*/train.extxyz"), *R.glob("dft-corpus/sets/*/train.extxyz")})
+with open(S / "training-sets.csv", "w", newline="") as f:
+    w = csv.writer(f, lineterminator="\n")
+    w.writerow(["path", "entries", "unique_frames", "max_copies", "train_sha256", "validation_frames", "validation_sha256"])
+    for p in sets:
+        c = collections.Counter(re.findall(r'frame_id="?([^\s"]+)', p.read_text()))
+        v = p.with_name("validation.extxyz")
+        w.writerow([p.relative_to(R), sum(c.values()), len(c), max(c.values()), hashlib.sha256(p.read_bytes()).hexdigest(),
+                    v.read_text().count("Lattice=") if v.exists() else "", hashlib.sha256(v.read_bytes()).hexdigest() if v.exists() else ""])
+print("sets", len(sets))

@@ -1,0 +1,52 @@
+"""Collect the finished round-2 labels into a new directory and check they share the corpus' QE method."""
+
+import json
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+from ase.io import read
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+A = D / "matsim-agents-pin-df954020"
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+OUT = Path(__file__).parent
+sys.path[:0] = [str(A / "scripts/datasets"), str(A / "src")]
+import finetune_training_set as fts  # noqa: E402
+
+corpus = read(FT / "training/full-train-20261218-clean/data/train.extxyz", index=":")
+print("corpus settings", Counter(str(a.info.get("qe_settings_sha256"))[:8] for a in corpus))
+print("corpus physics", Counter(str(a.info.get("qe_physics_sha256"))[:8] for a in corpus))
+new = []
+for rd in ("round-2-surf-phonon", "round-2-surf-phonon-ti"):
+    dest = OUT / f"{rd}.labelled.extxyz"
+    r = subprocess.run(
+        [sys.executable, str(A / "scripts/datasets/near_equilibrium_qe.py"), "collect", "--structures",
+         str(FT / rd / "structures.extxyz"), "--workdir", str(FT / rd / "runs"), "--out", str(dest)],
+        capture_output=True, text=True, check=False,
+    )
+    print(rd, "collect rc", r.returncode, r.stdout[-1800:], r.stderr[-800:])
+    if dest.exists():
+        f = read(dest, index=":")
+        new += f
+        print(" settings", Counter(a.info["qe_settings_sha256"][:8] for a in f), "physics",
+              Counter(str(a.info.get("qe_physics_sha256"))[:8] for a in f))
+        print(" stress", Counter(a.calc is not None and "stress" in a.calc.results for a in f), "magmoms",
+              Counter("magmoms" in a.calc.results for a in f))
+cfgs = sorted({str(p) for rd in ("round-0", "round-2-surf-phonon", "round-2-surf-phonon-ti")
+               for p in (FT / rd / "jobs").glob("qe-gpu-*.yaml")})
+seen, uniq = set(), []
+for c in cfgs:
+    t = "\n".join(x for x in Path(c).read_text().splitlines() if not x.startswith(("pw_", "checkpoint", "timeout")))
+    if t not in seen:
+        seen.add(t)
+        uniq.append(c)
+print("distinct configs", len(uniq), [Path(c).parts[-3] + "/" + Path(c).name for c in uniq])
+want = json.loads((FT / "training/full-train-20261218-clean/data/train.extxyz.manifest.json").read_text())["method_signature"]
+print("corpus signature", want)
+for label, fr in (("new only", new), ("corpus+new", corpus + new)):
+    try:
+        print(label, "->", fts.method_signature(fr, uniq))
+    except Exception as exc:
+        print(label, "FAILED", type(exc).__name__, str(exc)[:900])

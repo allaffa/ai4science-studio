@@ -1,0 +1,56 @@
+"""Pretrained foundation model carried over to another cutoff: refit_cutoff.py <out dir>
+
+Only PaiNN's distance filter (W phi(d) + b) fc(d) depends on the cutoff. It is refitted by least squares to the
+pretrained filter, zero beyond 5 A, so training starts from the pretrained function and can learn to use the new shells.
+"""
+
+import copy
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+GFM = D / "HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64"
+VARIANTS = {"ft-r5": (5, 16), "ft-r6": (6, 16), "ft-r7": (7, 16)}  # cutoff, radial functions
+OLD_RC, OLD_N = 5.0, 4
+
+
+def design(d, n, rc):
+    k = np.arange(1, n + 1)
+    fc = np.where(d < rc, 0.5 * (np.cos(np.pi * d / rc) + 1), 0.0)
+    return np.c_[np.sin(d[:, None] * k * np.pi / rc) / d[:, None], np.ones(len(d))] * fc[:, None]
+
+
+out = Path(sys.argv[1])
+base = json.loads((GFM / "config.json").read_text())
+arch = base["NeuralNetwork"]["Architecture"]
+assert (arch["radius"], arch["num_radial"]) == (OLD_RC, OLD_N)
+state = torch.load(next(GFM.glob("*.pk")), map_location="cpu", weights_only=False)["model_state_dict"]
+filters = [k.removesuffix(".weight") for k in state if k.endswith("filter_layer.weight")]
+assert len(filters) == 2
+for name, (rc, n) in VARIANTS.items():
+    d = np.linspace(0.7, rc, 4000)
+    X, target_basis = design(d, n, rc), design(d, OLD_N, OLD_RC)
+    new = copy.deepcopy(state)
+    for f in filters:
+        old = np.c_[state[f + ".weight"].numpy(), state[f + ".bias"].numpy()]
+        Y = target_basis @ old.T
+        if rc == OLD_RC:
+            C = np.zeros((n + 1, len(old)))
+            C[:OLD_N], C[-1] = old[:, :OLD_N].T, old[:, -1]
+        else:
+            C = np.linalg.solve(X.T @ X + 1e-6 * len(d) * np.eye(n + 1), X.T @ Y)
+        err = X @ C - Y
+        print(name, f.split("graph_convs.")[1], "fit error %.2g of the filter rms, worst %.2g; coefficient size %.3g (was %.3g)"
+              % (np.sqrt((err**2).mean() / (Y**2).mean()), np.abs(err).max() / np.sqrt((Y**2).mean()), np.abs(C).max(), np.abs(old).max()))
+        new[f + ".weight"], new[f + ".bias"] = torch.from_numpy(C[:n].T.copy()), torch.from_numpy(C[-1].copy())
+    cfg = copy.deepcopy(base)
+    cfg["NeuralNetwork"]["Architecture"].update(radius=rc, num_radial=n)
+    target = out / f"init-{name}"
+    target.mkdir(parents=True)
+    (target / "config.json").write_text(json.dumps(cfg, indent=2))
+    torch.save({"model_state_dict": new}, target / f"init-{name}_epoch_0.pk")
+    (target / "hydragnn-source.json").write_text('{"commit": "659d621a1baf323f00ba014dfcdaadc0ad18e526", "checkout": "HydraGNN-smooth-vvnorm"}\n')

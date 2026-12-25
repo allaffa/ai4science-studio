@@ -1,0 +1,90 @@
+"""Add every converged hot2 and disp2 frame exactly once to the clean unique corpus.
+
+The hot and alloy-cell test sets remain out. No frame is repeated, and the whole output has unique frame ids and geometries.
+"""
+
+import hashlib
+import json
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+from ase.io import read, write
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+R = D / "runs/walloy-20261218-r8"
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+W = Path(__file__).parent
+OLD = R / "m3-unique-20261223/data/unique"
+ENGINE = D / "matsim-agents-pin-df954020"
+
+
+def collect(round_dir, output):
+    p = subprocess.run([sys.executable, str(ENGINE / "scripts/datasets/near_equilibrium_qe.py"), "collect",
+                        "--structures", str(round_dir / "structures.extxyz"), "--workdir", str(round_dir / "runs"), "--out", str(output)],
+                       capture_output=True, text=True, check=False)
+    return p.returncode, p.stdout[-500:], p.stderr[-500:]
+
+
+new = []
+for name in ("round-2-hot2", "round-2-disp2"):
+    path = W / f"{name}.labelled.extxyz"
+    rc, stdout, stderr = collect(FT / name, path)
+    if rc not in (0, 1):
+        raise SystemExit(f"{name} collect failed: {rc}\n{stdout}\n{stderr}")
+    frames = read(path, index=":")
+    print(name, "collected", len(frames))
+    new += frames
+
+unique, dropped = {}, Counter()
+for a in read(OLD / "train.extxyz", index=":") + new:
+    f = a.info["frame_id"]
+    if f in unique:
+        dropped["same_id"] += 1
+    else:
+        unique[f] = a
+
+fingerprints, redundant = {}, []
+def geometry_key(a):
+    """A quantized geometry hash; label equality is still checked before dropping."""
+    cell = np.round(a.cell.array, 3).tobytes()
+    d = np.round(a.get_scaled_positions(), 3)
+    return (tuple(a.get_chemical_symbols()), cell, d.tobytes())
+
+def moments(a):
+    return np.asarray(a.get_magnetic_moments()) if "magmoms" in a.arrays else np.zeros(len(a))
+
+def same_labels(a, b):
+    return (abs(a.get_potential_energy() - b.get_potential_energy()) / len(a) < 2e-4
+            and np.abs(a.get_forces() - b.get_forces()).max() < 2e-3
+            and np.abs(np.abs(moments(a)) - np.abs(moments(b))).max() < 0.05)
+
+for f, a in list(unique.items()):
+    key = geometry_key(a)
+    twin = fingerprints.get(key)
+    if twin is None or not same_labels(a, twin):
+        fingerprints[key] = a if twin is None else twin
+    else:
+        redundant.append((f, twin.info["frame_id"]))
+        del unique[f]
+frames = list(unique.values())
+held = {a.info["frame_id"] for a in read(R / "m3-unique-20261223/hot-test.extxyz", index=":")}
+held |= {a.info["frame_id"] for a in read(R / "m3-unique-20261223/disp-test.extxyz", index=":")}
+assert not held & set(unique), sorted(held & set(unique))[:5]
+assert max(Counter(a.info["frame_id"] for a in frames).values()) == 1
+
+out = W / "data/full-once"
+out.mkdir(parents=True)
+for item in OLD.iterdir():
+    if not item.name.startswith(("train.extxyz")):
+        (out / item.name).symlink_to(item.resolve())
+write(out / "train.extxyz", frames, format="extxyz")
+sidecar = json.loads((OLD / "train.extxyz.manifest.json").read_text())
+sidecar["augmentation"] = {"rule": "every frame once per epoch", "added": [a.info["frame_id"] for a in new], "redundant_dropped": redundant}
+sidecar.update(path=str((out / "train.extxyz").resolve()), sha256=hashlib.sha256((out / "train.extxyz").read_bytes()).hexdigest())
+(out / "train.extxyz.manifest.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+counts = Counter("new hot" if "-hot2-" in a.info["frame_id"] else "new alloy displaced" if a.info["frame_id"] not in {b.info["frame_id"] for b in read(OLD / "train.extxyz", index=":")} else "old" for a in frames)
+print("total", len(frames), dict(counts), "redundant", len(redundant), "dropped ids", dict(dropped))
+assert all(np.isfinite(a.get_forces()).all() for a in new)

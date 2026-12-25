@@ -1,0 +1,32 @@
+#!/bin/bash
+# Submit part of the round-2 additions: submit_dft.sh pure | cr | relax-pilot | relax-rest
+set -euo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+W=$D/runs/walloy-20261218-r8/m3-full-r2-20261221
+FT=$D/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180
+export PROJECT_ROOT=$D/matsim-agents-round0-finish
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python
+export PSEUDO_DIR=$D/pslibrary-1.0.0-pbe-paw
+export GPU_PW=$D/qe-release-2a3c7844/install-gpu/bin/pw.x
+[[ -x $GPU_PW ]]
+# Layout of round 2: with 1 GPU per frame QE runs out of memory or crawls.
+export GPUS_PER_FRAME=4 GPU_THREADS=8
+export XALT_EXECUTABLE_TRACKING=no
+# Restarting an SCF from a checkpoint segment crashes in cdiaghg, so single points run in one segment.
+export QE_SEGMENT_SEC=80000
+case "$1" in
+  pure) R=$FT/round-2-phonon-volumes; export MODE=label FRAMES_FILE=$R/frames-nm.txt; N=17 T=06:00:00 ;;
+  rerun) R=$FT/round-2-phonon-volumes; export MODE=label FRAMES_FILE=$R/frames-rerun.txt; N=1 T=03:00:00 ;;
+  cr) R=$FT/round-2-phonon-volumes; export MODE=label FRAMES_FILE=$R/frames-cr.txt; N=5 T=12:00:00 ;;
+  relax-pilot) R=$FT/round-2-equil; export MODE=relax FRAMES_FILE=$R/frames-pilot.txt QE_SEGMENT_SEC=80000; N=4 T=24:00:00 ;;
+  relax-rest) R=$FT/round-2-equil; export MODE=relax FRAMES_FILE=$R/frames-rest.txt QE_SEGMENT_SEC=80000; N=${NODES:-15} T=24:00:00 ;;
+  *) echo "unknown part $1" >&2; exit 2 ;;
+esac
+JOB=$R/jobs/job-round2-$1.sh
+sed "s#scripts/datasets/finetune_round0.py relax#$W/relax_round.py relax#" \
+  "$FT/round-2-surf-phonon/jobs/job-surf-phonon.sh" > "$JOB"
+grep -q "$W/relax_round.py relax" "$JOB"
+sed -i "s#^pw_wrapper: .*#pw_wrapper: $W/qe-step-rank-gpu.sh#" "$JOB"
+grep -q "^pw_wrapper: $W/qe-step-rank-gpu.sh" "$JOB"
+sbatch --parsable -A lrn130 -p batch -N "$N" --gpus-per-node=8 --exclusive -t "$T" \
+  -J "r2-$1" -o "$R/jobs/%x-%j.out" "$JOB" "$R"

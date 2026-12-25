@@ -1,0 +1,174 @@
+{
+ "files": [
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-hot-20261222/hot-test.extxyz",
+   "role": "test:hot"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-unique-20261223/disp-test.extxyz",
+   "role": "test:displaced"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-unique-20261223/heldout.extxyz",
+   "role": "test:pure"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-full-once-20261223/data/full-once/validation.extxyz",
+   "role": "validation"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-full-once-20261223/data/full-once/train.extxyz",
+   "role": "train"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data/train.extxyz",
+   "role": "train"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data/validation.extxyz",
+   "role": "train"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-full-v2-20261222/heldout.extxyz",
+   "role": "train"
+  }
+ ],
+ "rounds": [
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-128"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-128def"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-128def-ti"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-250"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-250def"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-250def-ti"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-beta01",
+   "structures": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0/structures.extxyz"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-def"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-def-ti"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-elastic"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-gas"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-hea"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-magcomp-250"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-magcomp-small"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-reos-reference"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-ti"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-ti-gap-defects"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-ti-gap-gas"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-ti-gap-mixing"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-1-he-clusters",
+   "structures": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-1-he-clusters/candidates-unrelaxed.extxyz"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-1-hhe-demo"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-alloydef",
+   "test": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-alloydef/frames-test.txt"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-disp1"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-disp2"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-disp3"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-hot",
+   "test": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-hot/frames-test.txt"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-hot2"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-phonon-volumes"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-surf-phonon"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-surf-phonon-ti"
+  },
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/defect-gas-20261224/round-expanded",
+   "test": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/defect-gas-20261224/round-expanded/jobs/lists/split-by-group.json"
+  }
+ ],
+ "relaxations": [
+  {
+   "path": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-equil",
+   "held_out": [
+    "r2-bin-Hf1Mo53-sub01-relax-nm",
+    "r2-bin-Ta53V1-sub01-relax-nm",
+    "r2-bin-W1Ta53-sub01-relax-nm",
+    "r2-bin-W53V1-sub01-relax-nm"
+   ]
+  }
+ ],
+ "ignored_rounds": {
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-128ext": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-128ext-ti": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-rerun-beta01": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-ti-gap-250": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-0-ti-hfmo": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-1-magcomp-250": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-1-magcomp-small": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-1-ti-gap-250clusters": "no DFT results",
+  "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-1-ti-gap-clusters": "no DFT results"
+ },
+ "exclude": {
+  "r0-bin-Cr1Ti53-sub01-eos-p010-fm": "DFT pressure 216.9 GPa vs 0.2 (eq) and 5.5 GPa (p020): failed label",
+  "r0-gas-He1-box10-eq-nm": "isolated atom, no neighbours: NaN loss (nan-bisect-20261218)",
+  "r0-gas-H1-box10-eq-fm": "isolated atom, no neighbours: NaN loss (nan-bisect-20261218)",
+  "r0-bin-W27Mo27-sqs01-k888-nm": "k-point test on an 8x8x8 mesh; the 6x6x6 frame of this cell is in the corpus"
+ },
+ "extras": "/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data",
+ "other_dft_not_used": {
+  "alloy-gas-labels, near-eq-qe-100, validation-qe, dft-neb, hydragnn-finetune-WTaCrVHfMo-k444": "100/1200 Ry (a few at other cutoffs), training labels are 180/2160 Ry",
+  "near-eq-qe": "80/960 Ry",
+  "pbe-u-sensitivity": "PBE+U test",
+  "walloy-20261218-r3, r4, r5, r8/neb": "NEB endpoint relaxations on a 3x3x3 k-mesh, training labels are denser"
+ }
+}

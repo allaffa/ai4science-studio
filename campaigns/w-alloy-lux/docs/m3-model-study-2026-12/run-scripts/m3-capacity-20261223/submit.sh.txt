@@ -1,0 +1,43 @@
+#!/bin/bash
+# Can this architecture fit 40 hot frames at all? Judge by the training force error in the logs, not the saved model.
+# submit.sh VARIANT VARIANT : one node, four models.
+set -euo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8
+W=$R/m3-capacity-20261223
+export MATSIM_AGENTS_REPO=$D/matsim-agents-exp-smooth
+export PROJECT_ROOT=$MATSIM_AGENTS_REPO
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export XALT_EXECUTABLE_TRACKING=no
+export WALLOY_STAGE_DIR=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/stages
+export FT_DATA=$W/data/$1
+export FT_INIT=$D/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+export WALLOY_RECIPE_METADATA=$R/fresh-ensemble-full-best6-20261220T231313/finetune-ensemble/models/model-m3
+export FT_OUT=$W/models
+export FT_VARIANT_ENV_DIR=$W/variant-env
+export FT_VARIANTS=""
+# Without this the recipe forces 150 epochs and patience 12; the weights below are the recipe's own.
+export WALLOY_HPO=1
+mkdir -p "$W/logs" "$FT_OUT" "$FT_VARIANT_ENV_DIR"
+for v in 1e-5 3e-5 1e-4 3e-4; do
+  for seed in 3; do
+    name=cap-lr$v
+    cat > "$FT_VARIANT_ENV_DIR/$name.env" <<EOF
+export FT_DATA=$W/data/hotonly
+export FT_LR=$v
+export FT_SEED=$seed
+export FT_EPOCHS=600
+export FT_EARLY_STOPPING_PATIENCE=600
+export FT_PLATEAU_PATIENCE=600
+export FT_ENERGY_WEIGHT=1
+export FT_FORCE_WEIGHT=1
+EOF
+    FT_VARIANTS+="$name:1.0:2 "
+  done
+done
+export FT_SKIP_EVAL=1 FT_MAGNETIC_ELEMENTS=Cr FT_READOUT=node_sum
+sbatch --parsable -A lrn130 -p batch -N 1 --gpus-per-node=8 --exclusive -t 04:00:00 \
+  -J walloy-m3-cap -o "$W/logs/%x-%j.out" -e "$W/logs/%x-%j.err" --export=ALL \
+  "$WALLOY_STAGE_DIR/monitor_finetune.sh"

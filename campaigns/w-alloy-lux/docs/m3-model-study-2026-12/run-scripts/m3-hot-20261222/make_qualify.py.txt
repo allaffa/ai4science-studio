@@ -1,0 +1,28 @@
+"""Derive this round's qualification job from the smooth round's, adding the high-temperature check."""
+
+from pathlib import Path
+
+R = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8")
+s = (R / "m3-smooth-20261222/qualify.sbatch").read_text()
+
+
+def sub(old, new, n=1):
+    global s
+    assert s.count(old) == n, (s.count(old), old)
+    s = s.replace(old, new)
+
+
+s = s.replace("m3-smooth-20261222", "m3-hot-20261222").replace("m3-smooth-qual", "m3-hot-qual")
+sub("every smooth-* model", "every hot-* model")
+sub("model-smooth-*", "model-hot-*")
+sub("${n#smooth-}", "${n#hot-}")
+sub("#SBATCH -t 04:00:00", "#SBATCH -t 12:00:00")
+sub('  wait "$eval_pid"\n', '''  local hot=() v=${1#hot-}
+  "$PY" scripts/diagnostics/mlip_hot_eval.py --mlip-config "$q/mlip-eval.yaml" --frames "$W/hot-test.extxyz" \\
+    --training-dataset "$W/data/${v%-s*}/train.extxyz" --training-dataset "$W/data/${v%-s*}/validation.extxyz" \\
+    --out "$q/hot-eval.json" > "$q/hot-eval.log" 2>&1 && hot=(--hot-frames "$q/hot-eval.json") || echo "$q hot evaluation failed"
+  wait "$eval_pid"
+''')
+sub('--extensivity "$q/extensivity-W.json" \\\n', '--extensivity "$q/extensivity-W.json" "${hot[@]}" \\\n')
+(R / "m3-hot-20261222/qualify.sbatch").write_text(s)
+print("written")

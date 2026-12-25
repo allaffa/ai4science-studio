@@ -1,0 +1,71 @@
+"""Read-only audit: every DFT result on disk against the current training, validation and test sets."""
+
+import collections
+import glob
+import json
+import os
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from ase.io import read
+
+D = Path("/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo")
+FT = D / "runs/hydragnn-finetune-WTaCrVHfMo-k666-e180"
+R = D / "runs/walloy-20261218-r8"
+OUT = Path(sys.argv[1])
+
+
+def ids(p):
+    return re.findall(r"frame_id=\"?([^\s\"]+)", Path(p).read_text())
+
+
+sets = {"train": ids(R / "m3-full-once-20261223/data/full-once/train.extxyz"), "validation": ids(R / "m3-full-once-20261223/data/full-once/validation.extxyz"),
+        "hot-test": ids(R / "m3-hot-20261222/hot-test.extxyz"), "disp-test": ids(R / "m3-unique-20261223/disp-test.extxyz"), "heldout": ids(R / "m3-unique-20261223/heldout.extxyz"),
+        "old clean train": ids(FT / "training/full-train-20261218-clean/data/train.extxyz"), "old clean validation": ids(FT / "training/full-train-20261218-clean/data/validation.extxyz")}
+print({k: (len(v), len(set(v))) for k, v in sets.items()})
+where = collections.defaultdict(set)
+for k, v in sets.items():
+    for f in v:
+        where[f].add(k)
+
+
+def load(p):
+    try:
+        r = json.loads(Path(p).read_text())
+    except (OSError, ValueError):
+        r = {}
+    return Path(p).parts[-4] if "/runs/" in p else "", Path(p).parent.name, r
+
+
+rounds = sorted(FT.glob("round-*")) + [R / "defect-gas-20261224/round-expanded"]
+paths = [p for d in rounds for p in glob.glob(str(d) + "/runs/*/result.json")]
+with ThreadPoolExecutor(32) as pool:
+    rows = list(pool.map(load, paths))
+print("result files", len(rows), "example keys", sorted(rows[0][2])[:40])
+table = collections.defaultdict(collections.Counter)
+missing = collections.defaultdict(list)
+seen = set()
+for rnd, fid, r in rows:
+    c = table[rnd]
+    c["results"] += 1
+    if not r.get("converged"):
+        c["not converged"] += 1
+        continue
+    c["converged"] += 1
+    seen.add(fid)
+    w = where.get(fid, set())
+    now = w & {"train", "validation", "hot-test", "disp-test", "heldout"}
+    c["used now"] += bool(now)
+    if not now:
+        c["NOT USED"] += 1
+        c["  was in old corpus"] += bool(w)
+        missing[rnd].append(fid)
+for k, c in sorted(table.items()):
+    print(f"{k:30s}", dict(c))
+print("TOTAL", dict(sum(table.values(), collections.Counter())))
+cur = set(sets["train"])
+print("train ids with no round result", len(cur - seen), sorted(cur - seen)[:6])
+print("mag suffix of missing", collections.Counter(f.rsplit("-", 1)[-1] for v in missing.values() for f in v))
+(OUT / "audit-missing.json").write_text(json.dumps(missing, indent=1))

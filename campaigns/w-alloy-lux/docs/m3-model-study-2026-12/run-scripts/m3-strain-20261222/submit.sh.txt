@@ -1,0 +1,32 @@
+#!/bin/bash
+# As ../m3-smooth-20261222/submit.sh, with the strained cells repeated as often as the displaced-atom frames.
+set -euo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8
+W=$R/m3-strain-20261222
+DATA=$W/data
+export MATSIM_AGENTS_REPO=$D/matsim-agents-exp-smooth
+export PROJECT_ROOT=$MATSIM_AGENTS_REPO
+export MATSIM_PY=$D/matsim-agents/.venv/bin/python
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export XALT_EXECUTABLE_TRACKING=no
+export WALLOY_STAGE_DIR=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/stages
+export FT_DATA=$DATA/strain-x75
+export FT_INIT=$D/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+export WALLOY_RECIPE_METADATA=$R/fresh-ensemble-full-best6-20261220T231313/finetune-ensemble/models/model-m3
+export FT_OUT=$W/models
+export FT_VARIANT_ENV_DIR=$W/variant-env
+export FT_VARIANTS=""
+mkdir -p "$W/logs" "$FT_OUT" "$FT_VARIANT_ENV_DIR"
+for n in 75 150; do
+  for seed in 3 4; do
+    name=strain-x$n-s$seed
+    printf 'export FT_DATA=%s\nexport FT_SEED=%s\n' "$DATA/strain-x$n" "$seed" > "$FT_VARIANT_ENV_DIR/$name.env"
+    FT_VARIANTS+="$name:1.0:2 "
+  done
+done
+export FT_SKIP_EVAL=1 FT_MAGNETIC_ELEMENTS=Cr FT_READOUT=node_sum
+sbatch --parsable -A lrn130 -p batch -N 1 --gpus-per-node=8 --exclusive -t 10:00:00 \
+  -J walloy-m3-strain -o "$W/logs/%x-%j.out" -e "$W/logs/%x-%j.err" --export=ALL \
+  "$WALLOY_STAGE_DIR/monitor_finetune.sh"

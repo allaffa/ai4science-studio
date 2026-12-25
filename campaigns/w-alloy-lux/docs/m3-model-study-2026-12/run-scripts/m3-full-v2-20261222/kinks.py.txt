@@ -1,0 +1,53 @@
+"""Activations in the built model, and force jumps along a fine path: kinks.py NAME=MODEL_DIR ... (CPU fp64)."""
+
+import sys
+import warnings
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import torch
+import yaml
+from ase.build import bulk
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+
+W = Path(__file__).parent
+base = yaml.safe_load((W.parent / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+
+
+def modules(calc):
+    seen = []
+    for v in vars(calc).values():
+        if isinstance(v, torch.nn.Module):
+            seen.append(v)
+        elif hasattr(v, "__dict__"):
+            seen += [x for x in vars(v).values() if isinstance(x, torch.nn.Module)]
+    return seen
+
+
+for spec in sys.argv[1:]:
+    label, logdir = spec.split("=", 1)
+    calc = make_mlip_calculator({**base, "logdir": logdir})
+    kinds = Counter()
+    for m in modules(calc):
+        for name, x in m.named_modules():
+            kind = getattr(x, "original_name", type(x).__name__)
+            if "elu" in kind.lower() or kind in ("SiLU", "Tanh", "Softplus", "Sigmoid", "GELU"):
+                kinds[(kind, ".".join(p for p in name.split(".") if not p.isdigit()))] += 1
+    print("==", label)
+    for k, n in kinds.most_common(20):
+        print("   ", n, *k)
+    for el, a in (("V", 2.997), ("Ta", 3.319 * 1.01)):
+        at = bulk(el, "bcc", a=a, cubic=True).repeat((3, 3, 3))
+        at.calc = calc
+        x0 = at.positions[0, 0]
+        u = np.arange(0, 0.0101, 0.0002)
+        f = []
+        for d in u:
+            at.positions[0, 0] = x0 + d
+            f.append(at.get_forces()[0, 0])
+        df = np.diff(f)
+        print(f"  {el}: force steps per 0.0002 A: median {1e3 * np.median(df):.2f} meV/A, largest {1e3 * df[np.argmax(np.abs(df))]:.2f} at u = {u[np.argmax(np.abs(df))]:.4f} A")
+        print("     steps (meV/A):", " ".join(f"{1e3 * x:.1f}" for x in df))

@@ -1,0 +1,27 @@
+diff --git a/benchmarks/e4_mlip/frozen-source.json b/benchmarks/e4_mlip/frozen-source.json
+index 4344288a..72e0c86c 100644
+--- a/benchmarks/e4_mlip/frozen-source.json
++++ b/benchmarks/e4_mlip/frozen-source.json
+@@ -1,6 +1,6 @@
+ {
+   "repository": "https://github.com/allaffa/HydraGNN.git",
+-  "commit": "81d5b88304f20bb45c840571e2e26c490d1b19da",
++  "commit": "659d621a1baf323f00ba014dfcdaadc0ad18e526",
+   "branch_context": "fix/multibranch-bf16-autocast-dtype",
+   "selection": "User approved pinning the existing revision on 2026-11-07",
+   "checkpoint_policy": "Upload separately; re-audit hashes before any execution",
+diff --git a/src/matsim_agents/backends/mlip/hydragnn_sources.json b/src/matsim_agents/backends/mlip/hydragnn_sources.json
+index a1b50363..31c3e52d 100644
+--- a/src/matsim_agents/backends/mlip/hydragnn_sources.json
++++ b/src/matsim_agents/backends/mlip/hydragnn_sources.json
+@@ -2,8 +2,8 @@
+   "8532b03296a8ab4cfc3b37beb6d57b2091a50807b155fac93cb1882253d32867": {
+     "checkpoint": "multidataset_hpo-BEST6-fp64_epoch_97.pk",
+     "repository": "https://github.com/allaffa/HydraGNN.git",
+-    "commit": "81d5b88304f20bb45c840571e2e26c490d1b19da",
+-    "checkout": "HydraGNN-e4b-frozen-81d5b883",
++    "commit": "659d621a1baf323f00ba014dfcdaadc0ad18e526",
++    "checkout": "HydraGNN-smooth-vvnorm",
+     "evidence": "Strict load succeeds at this commit (PAINN Linear with bias); the HydraGNN 2431099 checkout has bias=False and fails the strict load."
+   }
+ }

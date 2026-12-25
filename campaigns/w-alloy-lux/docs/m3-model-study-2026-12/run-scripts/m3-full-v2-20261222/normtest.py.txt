@@ -1,0 +1,57 @@
+"""Does the kink of PaiNN's |Vv| cause the phonon nonlinearity? normtest.py NAME=MODEL_DIR ... (CPU fp64)."""
+
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+import torch
+import yaml
+from ase.build import bulk
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+
+W = Path(__file__).parent
+base = yaml.safe_load((W.parent / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+true_norm = torch.linalg.norm
+EPS, STATS = None, []
+
+
+def norm(x, *args, **kw):
+    if kw.get("dim") == 1 and x.dim() == 3 and x.shape[1] == 3:
+        STATS.append(float(true_norm(x, dim=1).detach().abs().median()))
+        if EPS is not None:
+            return torch.sqrt((x * x).sum(1) + EPS**2) - EPS
+    return true_norm(x, *args, **kw)
+
+
+torch.linalg.norm = norm
+U = (0.0025, 0.005, 0.01, 0.02, 0.03)
+
+
+def constants(calc, el, a):
+    at = bulk(el, "bcc", a=a, cubic=True).repeat((3, 3, 3))
+    at.calc = calc
+    x0, k = at.positions[0, 0], []
+    for u in U:
+        f = []
+        for sign in (1, -1):
+            at.positions[0, 0] = x0 + sign * u
+            f.append(sign * at.get_forces()[0, 0])
+        k.append(-np.mean(f) / u)
+    at.positions[0, 0] = x0
+    return k
+
+
+for spec in sys.argv[1:]:
+    label, logdir = spec.split("=", 1)
+    calc = make_mlip_calculator({**base, "logdir": logdir})
+    print("==", label, " -F/u (eV/A^2) at u =", U)
+    for el, a in (("V", 2.997), ("Ta", 3.319 * 1.01), ("Mo", 3.163 * 1.01), ("W", 3.184)):
+        for eps in (None, 1e-3, 1e-2, 1e-1):
+            EPS = eps
+            STATS.clear()
+            k = constants(calc, el, a)
+            tag = "as trained" if eps is None else f"smoothed, eps {eps:g}"
+            print(f"  {el:2s} {tag:20s}" + "".join(f"{x:8.2f}" for x in k) + f"   norm calls {len(STATS)}, median |Vv| {np.median(STATS) if STATS else 0:.1e}")

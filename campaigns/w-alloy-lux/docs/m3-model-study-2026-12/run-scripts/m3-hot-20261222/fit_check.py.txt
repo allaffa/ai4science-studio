@@ -1,0 +1,42 @@
+"""Force errors by group on training and unseen frames: fit_check.py NAME=MODEL_DIR ... (CPU fp64)."""
+
+import sys
+import warnings
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import yaml
+from ase.io import read
+
+warnings.filterwarnings("ignore")
+from matsim_agents.backends.mlip.calculator import make_mlip_calculator  # noqa: E402
+from matsim_agents.core.magnetic_labels import evaluation_probe  # noqa: E402
+
+W = Path(__file__).parent
+base = yaml.safe_load((W.parent / "gate-triage-20261221/m3-eval.yaml").read_text())["mlip"]
+hot = [a for a in read(W / "round-2-hot.labelled.extxyz", index=":")]
+test = {a.info["frame_id"] for a in read(W / "hot-test.extxyz", index=":")}
+corpus = {a.info["frame_id"]: a for a in read(W / "data/h10e10/train.extxyz", index=":")}
+rng = np.random.default_rng(0)
+other = [f for f, a in corpus.items() if "-hot-" not in f and "Cr" not in a.get_chemical_symbols() and np.abs(a.get_forces()).mean() > 0.2]
+groups = defaultdict(list)
+for a in hot:
+    n = len(set(a.get_chemical_symbols()))
+    t = "test" if a.info["frame_id"] in test else "train"
+    groups[f"hot {t} {'pure' if n == 1 else 'alloy'}"].append(a)
+groups["corpus train, mean |F| > 0.2"] = [corpus[f] for f in rng.choice(other, min(40, len(other)), replace=False)]
+val = [a for a in read(W / "data/h10e10/validation.extxyz", index=":") if "Cr" not in a.get_chemical_symbols() and np.abs(a.get_forces()).mean() > 0.2]
+groups["corpus validation, mean |F| > 0.2"] = val[:40]
+print(f"{'MAE eV/A':36s}{'n':>4}{'mean|F|':>9}" + "".join(f"{s.split('=')[0]:>11}" for s in sys.argv[1:]))
+calcs = [make_mlip_calculator({**base, "logdir": s.split("=", 1)[1]}) for s in sys.argv[1:]]
+for g, fr in groups.items():
+    row = []
+    for c in calcs:
+        e = []
+        for a in fr:
+            p = evaluation_probe(a)
+            p.calc = c
+            e.append(np.abs(p.get_forces() - a.get_forces()).mean())
+        row.append(np.mean(e))
+    print(f"{g:36s}{len(fr):4d}{np.mean([np.abs(a.get_forces()).mean() for a in fr]):9.3f}" + "".join(f"{x:11.3f}" for x in row))

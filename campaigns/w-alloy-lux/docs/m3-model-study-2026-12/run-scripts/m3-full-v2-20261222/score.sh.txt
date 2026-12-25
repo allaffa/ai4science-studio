@@ -1,0 +1,9 @@
+#!/bin/bash
+# Held-out scores on a login-node CPU: score.sh NAME=MODEL_DIR ...
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+module load gcc/14.4.0 > /dev/null 2>&1
+export LD_LIBRARY_PATH=$(dirname "$(gcc -print-file-name=libstdc++.so.6)"):$LD_LIBRARY_PATH
+export XALT_EXECUTABLE_TRACKING=no OMP_NUM_THREADS=8
+export HYDRAGNN_DIR=$D/HydraGNN-e4b-frozen-81d5b883 HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export PYTHONPATH=$D/matsim-agents/src:$HYDRAGNN_DIR
+exec "$D/matsim-agents/.venv/bin/python" "$(dirname "$0")/score_heldout.py" "$@"

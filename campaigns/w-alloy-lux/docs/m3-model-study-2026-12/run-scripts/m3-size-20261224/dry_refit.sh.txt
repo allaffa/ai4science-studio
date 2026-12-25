@@ -1,0 +1,29 @@
+#!/bin/bash
+# Refit the pretrained model to 6 and 7 A and compare its first loss with the untouched pretrained model (login CPU).
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo; R=$D/runs/walloy-20261218-r8; W=$R/m3-size-20261224; T=$W/dry
+GFM=$D/HydraGNN/examples/multidataset_hpo_sc26/multidataset_hpo-BEST6-fp64
+rm -rf "$T"; mkdir -p "$T"
+source /sw/lux/init/profile > /dev/null 2>&1; module load gcc/14.4.0 > /dev/null 2>&1
+export LD_LIBRARY_PATH=$(dirname "$(gcc -print-file-name=libstdc++.so.6)"):$LD_LIBRARY_PATH XALT_EXECUTABLE_TRACKING=no OMP_NUM_THREADS=8
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm HYDRAGNN_ROOT=$D/HydraGNN-smooth-vvnorm HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export PYTHONPATH=$D/matsim-agents-exp-smooth/src:$D/HydraGNN-smooth-vvnorm WALLOY_REAL_PY=$D/matsim-agents/.venv/bin/python
+export WALLOY_HPO=1 WALLOY_RECIPE_INIT=$GFM WALLOY_STAGE_DIR=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/stages
+export WALLOY_RECIPE_METADATA=$R/fresh-ensemble-full-best6-20261220T231313/finetune-ensemble/models/model-m3
+DATA=$R/m3-full-once-20261223/data/full-once
+[[ -d $W/init/init-ft-r7 ]] || "$WALLOY_REAL_PY" "$W/refit_cutoff.py" "$W/init" 2>&1 | grep -E '^ft-|Error'
+dry() {
+  local n=$1 py=$2 init=$3 cap=$4
+  "$py" -m matsim_agents.backends.mlip.training.finetune_hydragnn_newhead \
+    --dataset $DATA/train.extxyz --elemental-reference-manifest $DATA/references/manifest.json --energy-labels formation --readout node_sum \
+    --max-neighbours $cap --head-activation silu --backbone-activation silu --strategy unfrozen --gfm-logdir "$init" --output-dir "$T/$n" \
+    --epochs 150 --lr 3e-5 --batch-size 2 --seed 3 --stress-weight 1.0 --energy-weight 1 --force-weight 1 --validation-dataset $DATA/validation.extxyz \
+    --magnetic-cutoff 4.5 --magnetic-elements Cr --magnetic-moment-head --magnetic-induced-moments --magnetic-sign-threshold 0.1 \
+    --moment-size-weight 1.0 --device cpu --dry-run > "$T/$n.log" 2>&1
+  echo "$n rc=$? $(grep -oE 'Dry-run forward OK.*|[A-Za-z]+Error.*' "$T/$n.log" | tail -1)"
+}
+S=$WALLOY_STAGE_DIR/recipe_python.sh; B=$W/big_decoder_python.sh
+dry pretrained $S $GFM 80 &
+for r in 5 6 7; do dry ft-r$r $S $W/init/init-ft-r$r 200 & done
+wait
+dry pretrained-bigmlp $B $GFM 80 & dry ft-r7-bigmlp $B $W/init/init-ft-r7 200 &
+wait

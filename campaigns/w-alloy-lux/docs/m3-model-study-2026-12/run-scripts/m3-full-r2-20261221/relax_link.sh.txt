@@ -1,0 +1,17 @@
+#!/bin/bash
+# One link of one relaxation; continues only after a clean stop, so a crash is never repeated blindly.
+set -uo pipefail
+R=$1
+f=$(cat "$FRAMES_FILE")
+rc=0
+bash "$RELAX_JOB" "$R" || rc=$?
+r=$R/relax/${f/-start-/-relax-}/result.json
+if grep -q '"converged": true' "$r"; then echo "[link $LINK] $f converged"; exit 0; fi
+if grep -q '"checkpoint_status": "stopped"' "$r" && (( LINK < MAX_LINKS )); then
+  export LINK=$(( LINK + 1 ))
+  echo "[link] $f continues as link $LINK"
+  exec sbatch --parsable -A lrn130 -p batch -N 1 --gpus-per-node=8 --exclusive -t 24:00:00 \
+    -J "$SLURM_JOB_NAME" -o "$R/jobs/one/%x-%j.out" "$RELAX_LINK" "$R"
+fi
+echo "[link $LINK] $f stopped without converging (rc=$rc)"
+exit 1

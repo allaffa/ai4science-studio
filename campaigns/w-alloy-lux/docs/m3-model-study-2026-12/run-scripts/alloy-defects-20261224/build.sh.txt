@@ -1,0 +1,18 @@
+#!/bin/bash
+# Geometries of the 120 alloy-defect frames (login CPU), then the round folder.
+set -uo pipefail
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo; R=$D/runs/walloy-20261218-r8
+export WORK=$R/alloy-defects-20261224 MATSIM_AGENTS_REPO=$D/matsim-agents HOT_TEST=$R/m3-hot-20261222/hot-test.extxyz
+export MLIP_CONFIG=$WORK/mlip.yaml XALT_EXECUTABLE_TRACKING=no OMP_NUM_THREADS=8
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials PYTHONPATH=$D/matsim-agents/src:$D/HydraGNN-smooth-vvnorm
+source /sw/lux/init/profile > /dev/null 2>&1; module load gcc/14.4.0 > /dev/null 2>&1
+export LD_LIBRARY_PATH=$(dirname "$(gcc -print-file-name=libstdc++.so.6)"):$LD_LIBRARY_PATH
+B=$D/walloy-run-20261218-200/campaigns/w-alloy-lux/deployments-lux/campaigns/dft-rounds/build_alloy_defects.py
+sed -e "s#^  logdir: .*#  logdir: $R/m3-batch-20261224/models/model-batch2-s4#" "$R/gate-triage-20261221/m3-eval.yaml" > "$MLIP_CONFIG"
+for k in 0 1 2 3 4; do "$D/matsim-agents/.venv/bin/python" "$B" relax $k 5 > "$WORK/relax-$k.log" 2>&1 & done
+wait
+grep -h '^alloy-' "$WORK"/relax-?.log | sort
+grep -lE 'Error|no sane' "$WORK"/relax-?.log
+[[ $(ls "$WORK"/geometry/*.extxyz | wc -l) == 10 ]] || exit 1
+"$D/matsim-agents/.venv/bin/python" "$B" frames "$D/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/round-2-alloydef" 2>&1 | grep -vE 'UCX|warn'
+echo built

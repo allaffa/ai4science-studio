@@ -1,0 +1,74 @@
+#!/bin/bash
+#SBATCH -A lrn130
+#SBATCH -p batch
+#SBATCH -N 1
+#SBATCH --gpus-per-node=1
+#SBATCH --exclusive
+#SBATCH -t 04:00:00
+#SBATCH -J m3-recipe-qual
+#SBATCH -o /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-recipe-20261224/logs/%x-%j.out
+#SBATCH -e /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-recipe-20261224/logs/%x-%j.err
+# Held-out scores, then the full gate with unchanged thresholds, for every recipe-* model that finished training.
+set -euo pipefail
+source /sw/lux/init/profile
+module reset
+module load rocm/7.14.0 gcc/14.4.0 mpich/5.0.1 miniforge3/26.3.2-3
+D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
+R=$D/runs/walloy-20261218-r8
+W=$R/m3-recipe-20261224
+ENGINE=$D/matsim-agents-pin-8eee5906
+PY=$D/matsim-agents/.venv/bin/python
+export XALT_EXECUTABLE_TRACKING=no
+export HYDRAGNN_DIR=$D/HydraGNN-smooth-vvnorm
+export HYDRAGNN_FT_REPO=$D/HydraGNN_GFM_FineTuning4Materials
+export PYTHONPATH=$ENGINE/src:$HYDRAGNN_DIR
+cd "$ENGINE"
+
+names=()
+for m in "$W"/models/model-recipe-*; do
+  [[ -s $m/ft_model.pk ]] && names+=("${m##*/model-}") || echo "no trained model in $m"
+done
+[[ ${#names[@]} -gt 0 ]]
+export OMP_NUM_THREADS=$(( $(nproc) / (2 * ${#names[@]}) < 32 ? $(nproc) / (2 * ${#names[@]}) : 32 ))
+specs=(); for n in "${names[@]}"; do specs+=("${n#full-}=$W/models/model-$n"); done
+"$PY" "$R/m3-full-once-20261223/score_heldout.py" "${specs[@]}" > "$W/score.txt" 2> "$W/logs/score.err" || echo "scoring failed"
+
+qualify() {
+  local model=$W/models/model-$1 q=$W/qualification-$1 eval_pid
+  mkdir -p "$q"
+  sed "s#^  logdir: .*#  logdir: $model#" "$R/gate-triage-20261221/m3-eval.yaml" > "$q/mlip-eval.yaml"
+  grep -q "logdir: $model" "$q/mlip-eval.yaml"
+  "$PY" scripts/diagnostics/mlip_physics_eval.py --mlip-config "$q/mlip-eval.yaml" \
+    --crystal W:bcc:3.184 --crystal Ta:bcc:3.319 --crystal Mo:bcc:3.163 --crystal V:bcc:2.997 \
+    --crystal Cr:bcc:2.846:afm=0.914202 --crystal Hf:hcp:3.2027:1.5814 \
+    --reference benchmarks/refractory_physics/pbe.yaml --out "$q/physics-eval.json" > "$q/physics-eval.log" 2>&1 &
+  eval_pid=$!
+  ext() {
+    "$PY" scripts/diagnostics/hydragnn_extensivity_gate.py --mlip-config "$q/mlip-eval.yaml" \
+      --element "$1" --out "$q/extensivity-$1.json" "${@:2}" >> "$q/extensivity.log" 2>&1 || echo "$q extensivity $1: exit $?"
+  }
+  ext W --lattice bcc --a 3.184
+  ext Ta --lattice bcc --a 3.319
+  ext Mo --lattice bcc --a 3.163
+  ext V --lattice bcc --a 2.997
+  ext Cr --lattice bcc --a 2.846 --magnetic afm=0.914202
+  ext Hf --lattice hcp --a 3.2027 --c-over-a 1.5814
+  local hot=() v=${1#hot-}
+  "$PY" scripts/diagnostics/mlip_hot_eval.py --mlip-config "$q/mlip-eval.yaml" --frames "$R/m3-hot-20261222/hot-test.extxyz" \
+    --training-dataset "$R/m3-full-once-20261223/data/full-once/train.extxyz" --training-dataset "$R/m3-full-once-20261223/data/full-once/validation.extxyz" \
+    --out "$q/hot-eval.json" > "$q/hot-eval.log" 2>&1 && hot=(--hot-frames "$q/hot-eval.json") || echo "$q hot evaluation failed"
+  wait "$eval_pid"
+  # Exit 1 here means not qualified, which is a result.
+  "$PY" scripts/diagnostics/mlip_qualification_gate.py --physics-eval "$q/physics-eval.json" \
+    --thresholds benchmarks/refractory_physics/gate-magnetic.yaml --extensivity "$q/extensivity-W.json" "${hot[@]}" \
+    --reference-physics "$R/gate-triage-20261221/physics-eval-m3.json" \
+    --element W --element Ta --element Mo --element V --element Cr --element Hf \
+    --out "$q/qualification.json" > "$q/gate.log" 2>&1 || true
+  [[ -s "$q/qualification.json" ]]
+}
+
+rc=0 pids=()
+for n in "${names[@]}"; do qualify "$n" & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p" || rc=1; done
+"$PY" "$W/rank_models.py" > "$W/ranking.json"
+exit $rc

@@ -1,0 +1,9 @@
+mlip:
+  backend: hydragnn
+  logdir: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/m3-batch-20261224/models/model-batch2-s4
+  device: cpu
+  precision: fp64
+  max_neighbours: 80
+  checkpoint: ft_model.pk
+  magnetic_moments:
+    Cr: 0.914202
