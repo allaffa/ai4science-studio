@@ -228,8 +228,12 @@ The study itself used `run-scripts/m3-size-20261224/submit.sh.txt` with the argu
 
 ## Still open
 
-- Final training and one qualification of its best model. The chosen setup has not been through the 0 K physics checks yet.
-- **Very small forces:** on the displaced frames every model is worse than predicting zero (0.015 eV/A at best against 0.007). This matters for phonons.
+- Final training, after all DFT rounds have ended (`round-2-diverse` and `round-2-magnetic` included). It learns energy, forces, stress and magnetic moments.
+- **Verdict (owner, 12-24):** the campaign continues when the validation force MAE is at most 0.10 eV/A. The 0 K physics checks, the W vacancy hop and the hot
+  frames are reported in the model record and do not decide. The chosen setup has not been through them yet.
+- **Very small forces:** on the displaced frames every model is worse than predicting zero (0.015 eV/A at best against 0.007). Most of it is a constant
+  offset per cell, which cancels in force differences: for the 6 A models the change of the forces between displaced frames is off by 10-16 % (rms) in Ta53W, HfMo53
+  and VW53 and by 33-35 % in Ta53V (16 held-out frames).
 - Earlier models failed phonon linearity for V and Cr, and elastic and dynamic checks for Hf.
 - No Cr in the hot, displaced and relaxation data; Cr is only in rounds 0 and 1, in 2 of the 10 new defect alloys, in `round-2-diverse` and in `round-2-magnetic`.
 - The smooth norm exists only as the patch here. Before deployment it needs a HydraGNN pull request, then an engine pin, then the campaign pin.

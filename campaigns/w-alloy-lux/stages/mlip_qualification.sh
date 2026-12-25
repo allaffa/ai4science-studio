@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage mlip_qualification: pass/fail physics qualification of the HydraGNN model against PBE before
+# Stage mlip_qualification: accuracy limit and physics report of the HydraGNN model against PBE before
 # any MLIP stage uses it (host_properties, alloy_sro_mc, cascades, defect_neb_mlip).
 # Per crystal the engine's scripts/diagnostics/mlip_physics_eval.py computes a0, B, Cij, phonons and
 # QHA alpha(T) against benchmarks/refractory_physics/pbe.yaml. scripts/diagnostics/
@@ -8,7 +8,8 @@
 # phonons, stress-energy consistency. With MATSIM_HYDRAGNN_GATE=1 it also needs the HydraGNN
 # extensivity gate. The limits are engine physics; Studio only selects the model and the crystals.
 #
-# Accuracy limit (owner, 2026-12-24): force MAE of at most 0.10 eV/A (engine gate_thresholds.yaml, held_out) on
+# Verdict (owner, 2026-12-24): only the validation force error decides; the physics checks, the vacancy hop and the hot
+# frames are reported in the record. Limit: force MAE of at most 0.10 eV/A (engine gate_thresholds.yaml, held_out) on
 # MATSIM_HYDRAGNN_TEST_SPLIT, by default the validation set of MATSIM_FT_DATA.
 # MATSIM_HOT_FRAMES (optional): DFT-labelled MD snapshots with temperature_K, of compositions in neither the training
 # nor the validation set. Their errors are written to hot-eval.json for monitoring; they do not decide the verdict.
@@ -103,25 +104,30 @@ fi
 for e in "${ext_cmds[@]}"; do eval "${e}" 2>&1 | tee -a "${OUTPUT_DIR}/logs/extensivity-gate.log" || true; done
 "${eval_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/physics-eval.log"
 [[ ${#hot_cmd[@]} -eq 0 ]] || "${hot_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/hot-eval.log"
-"${gate_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/qualification.log"
+"${gate_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/qualification.log" || true
 # Bulk properties cannot show whether a vacancy is a minimum of the model: hop one, at the model's own a.
 # A lattice constant from an unconverged relaxation leaves cell stress that keeps the endpoint forces up.
 A_W="$("${MATSIM_PY}" -I -c 'import json,sys
 eq=json.load(open(sys.argv[1]))["crystals"]["W"]["equilibrium"]
-sys.exit("FAIL: W relaxation in physics-eval.json did not converge; no lattice constant for the vacancy check") if not eq.get("relax_converged") else print(eq["a_A"])' "${DEST}/physics-eval.json")"
+eq.get("relax_converged") or print("WARNING: the W relaxation did not converge", file=sys.stderr)
+print(eq["a_A"])' "${DEST}/physics-eval.json")"
 "${MATSIM_PY}" "${STAGE_DIR}/check_vacancy_migration.py" --mlip-config "${DEST}/mlip-eval.yaml" --a "${A_W}" \
   ${VACANCY_MIGRATION_WINDOW:+--window ${VACANCY_MIGRATION_WINDOW}} ${VACANCY_MIGRATION_FMAX:+--fmax ${VACANCY_MIGRATION_FMAX}} --production-unless-test "${MATSIM_UNQUALIFIED_INTEGRATION_TEST:-0}" --out "${DEST}/vacancy-migration.json" \
-  2>&1 | tee "${OUTPUT_DIR}/logs/vacancy-migration.log"
-# The physics gate and the model record both have to pass; only the record is what the stages check.
+  2>&1 | tee "${OUTPUT_DIR}/logs/vacancy-migration.log" || true
+# mlip_qualify.py exits 1 when a reported check fails; --attach-record applies the rule and exits 1 when the force limit fails.
 if [[ ${#record_cmd[@]} -gt 0 ]]; then
-  "${record_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/model-qualification.log"
+  rm -f "${DEST}/model-qualification.json"
+  "${record_cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/model-qualification.log" || true
   "${MATSIM_PY}" "${STAGE_DIR}/check_vacancy_migration.py" --attach-record "${DEST}/model-qualification.json" --evidence "${DEST}/vacancy-migration.json"
   # Passed (a failure exits above): this model becomes the one every later stage uses.
   {
     echo "# Written by stages/mlip_qualification.sh for the model that passed; sourced by _common.sh. Do not edit."
-    for v in MATSIM_HYDRAGNN_LOGDIR MATSIM_HYDRAGNN_CHECKPOINT MATSIM_HYDRAGNN_NEWHEAD MATSIM_HYDRAGNN_MAX_NEIGHBOURS MATSIM_FT_DATA MATSIM_MLIP_MAGNETIC_MOMENTS; do
+    for v in HYDRAGNN_DIR MATSIM_HYDRAGNN_LOGDIR MATSIM_HYDRAGNN_CHECKPOINT MATSIM_HYDRAGNN_NEWHEAD MATSIM_HYDRAGNN_MAX_NEIGHBOURS MATSIM_FT_DATA MATSIM_MLIP_MAGNETIC_MOMENTS; do
       if [[ -n "${!v:-}" ]]; then printf 'export %s=%q\n' "${v}" "${!v}"; fi
     done
+    # The engine refuses a model under another HydraGNN commit than the one it was trained with.
+    # shellcheck disable=SC2016
+    [[ -z "${HYDRAGNN_DIR:-}" ]] || echo 'export PYTHONPATH="${HYDRAGNN_DIR}${PYTHONPATH:+:${PYTHONPATH}}"'
   } > "${CURRENT_MODEL_ENV}.tmp"
   mv "${CURRENT_MODEL_ENV}.tmp" "${CURRENT_MODEL_ENV}"
   echo "qualified branch candidate recorded; campaign-wide promotion is reserved for the pooled-cycle model"

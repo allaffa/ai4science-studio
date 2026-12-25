@@ -1304,6 +1304,15 @@ def test_qualification_publishes_current_model_only_after_the_record_passes():
     assert text.index('"${record_cmd[@]}" 2>&1') < text.index("${CURRENT_MODEL_ENV}.tmp")
 
 
+def test_only_the_validation_force_error_decides_the_qualification():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("vacancy_check", CAMP / "stages/check_vacancy_migration.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rows = [{"name": n, "passed": False, "informational": False} for n in ("held-out force_mae", "C44_GPa", "W vacancy migration")]
+    assert [r["informational"] for r in module.force_rule(rows)] == [False, True, True]
+
+
 def test_relaxed_defect_catalog_requires_the_qualified_model():
     text = (CAMP / "stages" / "defect_catalog.sh").read_text()
     relax = text.split('if [[ "${RELAX:-0}" == 1 ]]; then')[1].split("\nfi")[0]

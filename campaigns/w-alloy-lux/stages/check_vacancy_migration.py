@@ -21,6 +21,14 @@ from pathlib import Path
 import numpy as np
 
 
+FORCE_CHECK = "held-out force_mae"
+
+
+def force_rule(rows):
+    """Owner rule (2026-12-24): only the validation force error decides; every other check is reported."""
+    return [{**row, "informational": row["name"] != FORCE_CHECK} for row in rows]
+
+
 def relax(atoms, fmax, steps):
     from ase.optimize import FIRE
 
@@ -40,23 +48,26 @@ def main(argv=None) -> int:
         from matsim_agents.backends.mlip import gate
         record = json.loads(args.attach_record.read_text())
         evidence = json.loads(args.evidence.read_text())
-        if not evidence.get("passed"):
-            raise ValueError("vacancy migration evidence did not pass")
         if evidence.get("endpoint_fmax") != 0.02:
             raise ValueError("test-tolerance evidence cannot qualify a production model")
         if evidence.get("model_sha256") != record["model_sha256"]:
             raise ValueError("vacancy evidence and qualification record refer to different models")
-        checks = [gate.Check(**row) for row in record["checks"]]
-        checks.append(gate.Check("W vacancy migration", "W", evidence["barrier_eV"],
-                                 str(evidence["window_eV"]), True))
+        rows = [*record["checks"], {"name": "W vacancy migration", "element": "W", "value": evidence.get("barrier_eV"),
+                                    "limit": str(evidence.get("window_eV")), "passed": evidence.get("passed") is True}]
+        checks = [gate.Check(**row) for row in force_rule(rows)]
         thresholds = {**record["thresholds"], "vacancy_migration": {
-            "window_eV": evidence["window_eV"], "endpoint_fmax": evidence["endpoint_fmax"],
+            "window_eV": evidence.get("window_eV"), "endpoint_fmax": evidence["endpoint_fmax"],
             "evidence_sha256": hashlib.sha256(args.evidence.read_bytes()).hexdigest(),
         }}
         sources = {**record["inputs"], "vacancy_migration": str(args.evidence.resolve())}
         identity = {key: record[key] for key in ("model_sha256", "model_identifier", "files")}
-        gate.write_record(gate.build_record(checks, identity, thresholds, sources), args.attach_record)
-        return 0
+        new = gate.build_record(checks, identity, thresholds, sources)
+        gate.write_record(new, args.attach_record)
+        for check in checks:
+            if check.name == FORCE_CHECK or not check.passed:
+                print(f"{'reported' if check.informational else 'DECIDES'}: {check.name} [{check.element}] {check.value} limit {check.limit}")
+        print("model", "PASSED" if new["verdict"]["passed"] else "FAILED")
+        return 0 if new["verdict"]["passed"] else 1
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--mlip-config", required=True, type=Path)
     ap.add_argument("--a", required=True, type=float, help="the model's relaxed bcc W lattice constant (A)")
