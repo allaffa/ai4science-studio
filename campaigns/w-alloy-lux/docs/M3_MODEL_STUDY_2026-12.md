@@ -172,7 +172,9 @@ QE, PBE, pslibrary 1.0.0 PAW, 180/2160 Ry, 6x6x6 k-points for 54 sites, Marzari-
 **Thin spots (owner, 12-24).** Of 3,625 training frames, 17 were hot frames with 4 or more metals, none of them with Cr; Cr's only MD data was Cr-W; no
 metal atom was between two lattice sites; 5 frames had metal atoms closer than 1.8 A. `round-2-diverse` (`build_diverse.py`) adds 100 MD snapshots of W with 3-6 other
 metals chosen by the disagreement of the 6 and 7 A models, 60 vacancy jumps and 40 close pairs (1.75-2.15 A). About a fifth is held out by element set or host.
-All are non-magnetic: with 8 or fewer Cr atoms of 54, no spin-polarised Cr-W frame of the corpus kept a moment. These frames are for the training after `m3-final`.
+Cells with Cr and Hf, Ti or Ta start ferromagnetic, the others are non-magnetic: in the corpus Cr keeps up to 3.4 muB next to Hf, 2.8 next to Ti and 2.0 next to Ta
+even at 1 Cr in 54, and nothing next to W, V or Mo. The hydrogen and interstitial frames with Cr in `round-2-alloydef` (24 of 120, with Ta and Ti) were run
+non-magnetic before this was known. These frames are for the training after `m3-final`.
 
 **One record for all DFT data.** An audit on 12-24 found 97 finished frames that the training set in use had left out: 43 from round 1 never used, 43 dropped from
 older sets, 11 finished after a set was built. Since then every label is in `dft-corpus/` with its role and reason, and training sets are only exported from it

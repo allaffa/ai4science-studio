@@ -1,14 +1,14 @@
-"""Round 2: 200 frames for the thin spots of the corpus, 54 sites, non-magnetic.
+"""Round 2: 200 frames for the thin spots of the corpus, 54 sites.
 
   python build_diverse.py md <k> <n>          MD of the multi-metal seeds k, k+n, ... scored by a model committee
   python build_diverse.py defects <k> <n>     vacancy-jump and close-pair geometries
   python build_diverse.py frames <round dir>  -> structures.extxyz, frames-{train,test}.txt, frames-NN.txt
 
-hot    100 zero-pressure MD snapshots of W with 3-6 other metals, chosen by committee disagreement. Cr stays at 8 atoms
-       or fewer: in the corpus it is non-magnetic there.
+hot    100 zero-pressure MD snapshots of W with 3-6 other metals, chosen by committee disagreement.
 jump   60 frames with an atom 30-70 % along a first-neighbour jump into a vacancy, the other atoms relaxed by the model.
 close  40 frames with a first-neighbour pair pushed to 1.75-2.15 A.
 
+Cells with Cr and Hf, Ti or Ta start ferromagnetic: in the corpus Cr keeps a moment next to those, and none next to W, V or Mo.
 WORK: work directory. COMMITTEE: model directories, colon-separated; the first runs MD and relaxations.
 HOT_TEST: hot test extxyz; its compositions are never built. Test frames are whole element sets or whole hosts.
 """
@@ -75,6 +75,11 @@ def host(r, counts, number=1):
     atoms.pbc = True
     assert len(atoms) == 54, counts
     return key, atoms, a, info
+
+
+def start_state(atoms):
+    s = set(atoms.get_chemical_symbols())
+    return "fm" if "Cr" in s and s & {"Hf", "Ti", "Ta"} else "nm"
 
 
 def shortest(atoms):
@@ -221,7 +226,7 @@ elif what == "frames":
         for name in set(b.arrays) - {"numbers", "positions"}:
             del b.arrays[name]
         r.structures[f"diverse-{q}"] = (b, None, {"ordering": m["ordering"], "lattice": "bcc", "a_A": m.get("a_A")})
-        fid = r.add("2-diverse", "md" if m["kind"] == "hot" else "def", f"diverse-{q}", m["variant"], "nm", training=not m["test"], extra={"group": m["group"], "kind": m["kind"]})
+        fid = r.add("2-diverse", "md" if m["kind"] == "hot" else "def", f"diverse-{q}", m["variant"], start_state(b), training=not m["test"], extra={"group": m["group"], "kind": m["kind"]})
         extra[fid] = {x: m[x] for x in ("temperature_K", "md_step", "force_sd", "rms_displacement_A") if x in m}
     clash = set(r.meta) & f0.other_round_ids(out)
     assert not clash, sorted(clash)[:5]
@@ -247,4 +252,4 @@ elif what == "frames":
         {"schema": "matsim-finetune-round/1", "round": 2, "status": "ready for DFT", "generator": "build_diverse.py", "generator_commit": f0._git_commit(),
          "master_seed": f0.MASTER_SEED, "committee": [str(m) for m in MODELS], "frames": r.meta}, indent=1, default=lambda x: x.item()) + "\n")
     (out / "build_diverse.py").write_text(Path(__file__).read_text())
-    print(len(pool), "snapshots,", len(usable), "usable;", dict(kinds), {s: len(v) for s, v in split.items()}, "in", n_jobs, "jobs")
+    print(len(pool), "snapshots,", len(usable), "usable;", dict(kinds), dict(Counter(m["mag"] for m in r.meta.values())), {s: len(v) for s, v in split.items()}, "in", n_jobs, "jobs")
