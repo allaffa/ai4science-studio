@@ -167,7 +167,8 @@ QE, PBE, pslibrary 1.0.0 PAW, 180/2160 Ry, 6x6x6 k-points for 54 sites, Marzari-
 | `round-2-disp1`, `-disp2`, `-disp3` | 88, 116, 88 | 88, 116, 51 | 4 displaced frames per relaxed cell |
 | `defect-gas-20261224/round-expanded` | 377 | 327 | Re/Os, vacancies, H paths, He and mixed bubbles in W |
 | `round-2-alloydef` | 120 | 0 | hydrogen and interstitials in 10 alloys |
-| `round-2-diverse` | 200 | approved 12-24 21:00 | thin spots of the corpus, see below |
+| `round-2-diverse` | 200 | running since 12-24 22:28 | thin spots of the corpus, see below |
+| `round-2-magnetic` | about 80 | queued behind `round-2-diverse` | magnetic Cr, see below |
 
 **Thin spots (owner, 12-24).** Of 3,625 training frames, 17 were hot frames with 4 or more metals, none of them with Cr; Cr's only MD data was Cr-W; no
 metal atom was between two lattice sites; 5 frames had metal atoms closer than 1.8 A. `round-2-diverse` (`build_diverse.py`) adds 100 MD snapshots of W with 3-6 other
@@ -175,6 +176,16 @@ metals chosen by the disagreement of the 6 and 7 A models, 60 vacancy jumps and 
 Cells with Cr and Hf, Ti or Ta start ferromagnetic, the others are non-magnetic: in the corpus Cr keeps up to 3.4 muB next to Hf, 2.8 next to Ti and 2.0 next to Ta
 even at 1 Cr in 54, and nothing next to W, V or Mo. The hydrogen and interstitial frames with Cr in `round-2-alloydef` (24 of 120, with Ta and Ti) were run
 non-magnetic before this was known. These frames are for the training after `m3-final`.
+
+**Magnetic Cr (owner, 12-24).** In the corpus the non-magnetic state of Cr-Hf cells lies a median of 31 meV/atom above the lowest state and its forces differ by
+0.12 eV/A; Cr-Ti 14 meV/atom and 0.07 eV/A; Cr-Mo 4 meV/atom; W, V and Ta about 0. In Cr-Hf the ferromagnetic state is still about 15 meV/atom above the antiferromagnetic one.
+`round-2-magnetic` (`build_magnetic.py`) therefore adds up to 50 antiferromagnetic starts of `round-2-diverse` frames with Cr and Hf or Ti, only where the finished
+ferromagnetic run kept more than 0.3 muB on a Cr atom, and up to 15 MD snapshots of Cr-Hf, Cr-Ti, Cr-Mo and Cr at 300-1200 K, each started both ways. A twin has the split of its
+partner; Cr27Ti27 and Cr14Mo40 are held out.
+
+**Failed start.** The first 50 `round-2-diverse` jobs (12-24 22:20) all ended within 20 s without a calculation: they had been submitted with `env -i`, and without the
+login environment the cluster profile cannot be loaded. Resubmitted with the normal environment at 22:26-22:28. No data was lost. Spin-polarised cells need `SILENT_MIN=300`:
+a stress step can be silent for about twice as long as the hour of a non-magnetic one.
 
 **One record for all DFT data.** An audit on 12-24 found 97 finished frames that the training set in use had left out: 43 from round 1 never used, 43 dropped from
 older sets, 11 finished after a set was built. Since then every label is in `dft-corpus/` with its role and reason, and training sets are only exported from it
@@ -220,5 +231,5 @@ The study itself used `run-scripts/m3-size-20261224/submit.sh.txt` with the argu
 - Final training and one qualification of its best model. The chosen setup has not been through the 0 K physics checks yet.
 - **Very small forces:** on the displaced frames every model is worse than predicting zero (0.015 eV/A at best against 0.007). This matters for phonons.
 - Earlier models failed phonon linearity for V and Cr, and elastic and dynamic checks for Hf.
-- No Cr in the hot, displaced and relaxation data; Cr is only in rounds 0 and 1, in 2 of the 10 new defect alloys and in `round-2-diverse`.
+- No Cr in the hot, displaced and relaxation data; Cr is only in rounds 0 and 1, in 2 of the 10 new defect alloys, in `round-2-diverse` and in `round-2-magnetic`.
 - The smooth norm exists only as the patch here. Before deployment it needs a HydraGNN pull request, then an engine pin, then the campaign pin.
