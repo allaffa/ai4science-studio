@@ -308,9 +308,10 @@ and qualification. The final training took one node for 3.2 h, the qualification
 
 ## Repeat the setup
 
-1. HydraGNN: `81d5b883` plus `patches/hydragnn-smooth-vv-norm.patch` (local commit `659d621a`). Models trained with it need it for inference too;
+1. HydraGNN: `81d5b883` plus `patches/hydragnn-smooth-vv-norm.patch`, i.e. `allaffa/HydraGNN` branch `smooth-vv-norm` (`659d621a`). Models trained with it need it for inference too;
    `current-model.env` puts that copy first on `PYTHONPATH`.
-2. Engine for training: matsim-agents `7b56f37e` plus `patches/matsim-agents-pin-smooth-hydragnn.patch` (local commit `c6fdc3e4`), which only
+2. Engine for training: matsim-agents `7b56f37e` plus `patches/matsim-agents-pin-smooth-hydragnn.patch`, i.e. `allaffa/matsim-agents` branch
+   `m3-pin-smooth-hydragnn` (`c6fdc3e4`), which only
    changes the HydraGNN version the engine accepts. Qualification uses the engine pinned in `campaign.yaml`.
 3. Training set: `dft_corpus.py export <corpus> <data dir>`; `dft_corpus.py sets <corpus>` lists the earlier ones.
 4. Starting model: `refit_cutoff.py <foundation model> <init dir> --cutoff 6 --num-radial 16 --hydragnn <checkout>`. It reproduces the start used here to 1e-11.
