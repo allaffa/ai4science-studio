@@ -3,6 +3,10 @@
   python dft_corpus.py update <corpus dir>            add all newly converged frames
   python dft_corpus.py status <corpus dir>            per round: converged, recorded, used; exit 1 if a label is missing
   python dft_corpus.py export <corpus dir> <out dir>  update, check, then write train/validation/test sets
+  python dft_corpus.py sets <corpus dir>              every exported set: time, folder, frames per split, ids file
+
+<corpus dir>/exports.json lists every export with the frame ids of its training split (export-<time>.json);
+<corpus dir>/sets/latest links to the set of the newest model, which campaign.yaml MATSIM_FT_DATA names.
 
 <corpus dir>/sources.json:
   files    [{path, role}]          labelled extxyz; role train, validation or test:<name>
@@ -294,10 +298,25 @@ def export(root, out):
     print(f"exported {len(ids)} training frames to {out}" + (f" (last time {history[-2]['train']})" if len(history) > 1 else ""))
 
 
+def sets(root):
+    """[(time, folder, {split: frames}, ids file)] of every export; a moved or deleted folder shows as missing."""
+    out = []
+    for e in json.loads((root / "exports.json").read_text()) if (root / "exports.json").exists() else []:
+        folder = Path(e["out"])
+        counts = {}
+        for m in sorted(folder.glob("*.extxyz.manifest.json")):
+            counts[m.name.removesuffix(".extxyz.manifest.json")] = json.loads(m.read_text()).get("augmentation", {}).get("frames")
+        out.append((e["time"], folder, counts or "missing", root / e["ids"]))
+    return out
+
+
 if __name__ == "__main__":
     what, root = sys.argv[1], Path(sys.argv[2])
     if what == "update":
         update(root)
+    elif what == "sets":
+        for row in sets(root):
+            print(*row, sep="  ")
     elif what == "status":
         raise SystemExit(1 if status(root) else 0)
     elif what == "export":

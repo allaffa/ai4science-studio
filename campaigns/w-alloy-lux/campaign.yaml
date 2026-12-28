@@ -266,8 +266,8 @@ inputs:
   MATSIM_FT_DATA:
     type: path
     required: false
-    default: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/hydragnn-finetune-WTaCrVHfMo-k666-e180/training/full-train-20261218-clean/data
-    description: "Immutable canonical corpus assembled from all converged round-0, complementary Ti/defect/gas/HEA/elastic, and cycle-1 campaigns. Includes Ti and all seven campaign species; stage finetune verifies hashes and coverage before use."
+    default: /lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo/runs/walloy-20261218-r8/dft-corpus/sets/latest
+    description: "2026-12-28: the set the newest model was trained on, exported from the DFT record (dft-corpus, dft_corpus.py; earlier sets: dft_corpus.py sets <corpus>). Before: immutable canonical corpus assembled from all converged round-0, complementary Ti/defect/gas/HEA/elastic, and cycle-1 campaigns. Includes Ti and all seven campaign species; stage finetune verifies hashes and coverage before use."
   MATSIM_QE_CONFIG:
     type: path
     required: true

@@ -90,6 +90,15 @@ class CorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "missing from the corpus"):
             self.mod.export(self.root, self.dir / "out")
 
+    def test_every_export_stays_listed_with_its_folder_and_frame_counts(self):
+        self.sources([self.frame("a")], [self.frame("held", 0.3)])
+        self.mod.export(self.root, self.dir / "one")
+        self.sources([self.frame("a"), self.frame("b", 0.1)], [self.frame("held", 0.3)])
+        self.mod.export(self.root, self.dir / "two")
+        rows = self.mod.sets(self.root)
+        self.assertEqual([(r[1].name, r[2]) for r in rows], [("one", {"hot-test": 1, "train": 1}), ("two", {"hot-test": 1, "train": 2})])
+        self.assertEqual(json.loads(rows[1][3].read_text()), ["a", "b"])
+
     def test_export_collects_again_when_a_frame_finishes_meanwhile(self):
         self.sources([self.frame("a")])
         found = iter([["late"], []])

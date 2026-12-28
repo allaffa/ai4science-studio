@@ -191,6 +191,16 @@ a stress step can be silent for about twice as long as the hour of a non-magneti
 older sets, 11 finished after a set was built. Since then every label is in `dft-corpus/` with its role and reason, and training sets are only exported from it
 (`dft_corpus.py`). First exports: 2,976 frames (`sets/20261224`), 3,459 with 475 relaxation steps (`sets/20261224b`).
 
+**Final training, owner decision 12-28:** train on the DFT finished by then and continue r8; the unfinished `round-2-magnetic` frames go
+into the next training. At submission the record held 3,944 training frames (485 more than `sets/20261224b`), the same 151 validation
+frames and 238 test frames; the exact count is the one exported when job `walloy-m3-final` starts.
+
+**Finding a training set later.** `runs/walloy-20261218-r8/dft-corpus/` keeps every set:
+- `exports.json`: one entry per export with its folder and `export-<time>.json`, the ids of its training frames.
+- `dft_corpus.py sets <corpus>`: lists them with the frames per split.
+- `sets/latest`: the set of the newest model, read-only. `campaign.yaml` `MATSIM_FT_DATA` names it, so every r8 stage uses it.
+- `sets/20261228-m3-final`: the same set under a fixed name.
+
 **Relaxation steps:** 2,697 labelled steps recorded, 475 trained on; the rest are near copies, duplicates or close to held-out frames. The fixed plane-wave
 basis of a cell relaxation costs at most 0.006 GPa, measured on 74 closing SCF runs.
 
@@ -218,7 +228,7 @@ Finished and running jobs from 12-21 13:00 to 12-24 19:00: about 4,760 node-hour
 1. HydraGNN: `81d5b883` plus `patches/hydragnn-smooth-vv-norm.patch` (local commit `659d621a`). Models trained with it need it for inference too.
 2. Engine for training: matsim-agents `7b56f37e` plus `patches/matsim-agents-pin-smooth-hydragnn.patch` (local commit `c6fdc3e4`), which only
    changes the HydraGNN version the engine accepts. Qualification uses the engine pinned in `campaign.yaml`.
-3. Training set: `dft_corpus.py export <corpus> <data dir>`.
+3. Training set: `dft_corpus.py export <corpus> <data dir>`; `dft_corpus.py sets <corpus>` lists the earlier ones.
 4. Starting model: `refit_cutoff.py <foundation model> <init dir> --cutoff 6 --num-radial 16 --hydragnn <checkout>`. It reproduces the start used here to 1e-11.
 5. Training: `SUBMIT=1 train_refit.sh <data dir> <init dir> <out dir> 3 4 5 6`. `SCALES` is the model whose loss scales are reused (forces 0.707 eV/A, energy
    0.1226 eV/atom, stress 4.51 GPa, shear 1.05 GPa with weight 3), so losses stay comparable between runs.
