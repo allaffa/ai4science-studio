@@ -79,8 +79,10 @@ for state in "${MAGNETIC_STATES[@]}"; do
         "${RELAX_NODES:?set relax_nodes in the signed migration approval}" \
         "${RELAX_WALLTIME:?set relax_walltime in the signed migration approval}"
       hours() { echo $((10#${1:0:2} * 3600 + 10#${1:3:2} * 60 + 10#${1:6:2})); }
-      # Per state: one NEB plus one relaxation job per endpoint.
-      requested_hours=$(( (NEB_NODES * $(hours "${NEB_WALLTIME}") + 2 * RELAX_NODES * $(hours "${RELAX_WALLTIME}")) \
+      # Per state: one NEB plus one relaxation job per endpoint, each run up to 1 + RELAX_MAX_RESTARTS times.
+      RELAX_MAX_RESTARTS="${RELAX_MAX_RESTARTS:-2}"
+      requested_hours=$(( (NEB_NODES * $(hours "${NEB_WALLTIME}") \
+                           + 2 * (1 + RELAX_MAX_RESTARTS) * RELAX_NODES * $(hours "${RELAX_WALLTIME}")) \
                           * ${#MAGNETIC_STATES[@]} / 3600 ))
       (( requested_hours <= BUDGET_NODE_HOURS )) || {
         echo "BLOCKED: ${#MAGNETIC_STATES[@]} states reserve ${requested_hours} node-hours, exceeding signed cap ${BUDGET_NODE_HOURS}" >&2
@@ -97,6 +99,15 @@ for state in "${MAGNETIC_STATES[@]}"; do
     mkdir -p "${run_dir}"
     for step in relax-initial relax-final neb; do
       role_arg=""; [[ "${step}" == neb ]] || role_arg=" ${step#relax-}"
+      run_cmd="exec \"${MATSIM_PY}\" ${STAGE_DIR}/defect_migration_qe.py ${step%%-*} ${CFG} ${state} ${run_dir}${role_arg}"
+      if [[ "${step}" != neb ]]; then
+        # Exit 4 with a stopped QE checkpoint means the time budget ran out: requeue (same job ID, so dependents stay valid).
+        run_cmd="rc=0; ${run_cmd#exec } || rc=\$?
+if (( rc == 4 && \${SLURM_RESTART_COUNT:-0} < ${RELAX_MAX_RESTARTS} )) && grep -q '\"checkpoint_status\": \"stopped\"' ${run_dir}/relax/${step#relax-}/summary.json; then
+  scontrol requeue \"\${SLURM_JOB_ID}\" && sleep 600
+fi
+exit \${rc}"
+      fi
       printf '%s\n' "#!/usr/bin/env bash" "set -euo pipefail" \
         "export MATSIM_AGENTS_REPO=${MATSIM_AGENTS_REPO} MATSIM_PY=${MATSIM_PY}" "source ${STAGE_DIR}/_common.sh" \
         "source ${MATSIM_AGENTS_REPO}/deployments/lux/launchers/_lux-qe-env.sh" \
@@ -105,15 +116,15 @@ for state in "${MAGNETIC_STATES[@]}"; do
         "export SLURM_UCX_PINNING_ENABLE=1 UCX_RCACHE_MAX_REGIONS=\${UCX_RCACHE_MAX_REGIONS:-2048} UCX_RCACHE_MAX_SIZE=\${UCX_RCACHE_MAX_SIZE:-4G} UCX_RCACHE_MAX_UNRELEASED=\${UCX_RCACHE_MAX_UNRELEASED:-512M}" \
         "export PYTHONPATH=${MATSIM_AGENTS_REPO}/src  # _lux-qe-env.sh unsets it; the venv copy of matsim_agents is stale" \
         "export PW_BIN=${QE_BIN_DIR:?set QE_BIN_DIR}/pw.x NEB_BIN=${QE_BIN_DIR}/neb.x RELAX_NODES=${RELAX_NODES} NEB_NODES=${NEB_NODES}" \
-        "exec \"${MATSIM_PY}\" ${STAGE_DIR}/defect_migration_qe.py ${step%%-*} ${CFG} ${state} ${run_dir}${role_arg}" \
-        > "${run_dir}/submit-${step}.sh"
+        "${run_cmd}" > "${run_dir}/submit-${step}.sh"
       chmod +x "${run_dir}/submit-${step}.sh"
     done
     ai4s_job_wrap defect_migration
     relax_jobs=()
     for role in initial final; do
       relax_jobs+=("$(sbatch --parsable -A "${ACCOUNT}" -p "${PARTITION:-batch}" -N "${RELAX_NODES}" --gpus-per-node="${GPUS_PER_NODE:-8}" \
-        --exclusive -t "${RELAX_WALLTIME}" -J "${SLURM_JOB_PREFIX:-walloy}-neb-relax-${state}-${role}" -o "${run_dir}/relax-${role}-%j.out" \
+        --exclusive -t "${RELAX_WALLTIME}" --requeue --open-mode=append \
+        -J "${SLURM_JOB_PREFIX:-walloy}-neb-relax-${state}-${role}" -o "${run_dir}/relax-${role}-%j.out" \
         ${AI4S_JOB_WRAP[@]+"${AI4S_JOB_WRAP[@]}"} "${run_dir}/submit-relax-${role}.sh")")
     done
     # The coordinator submits NEB once both endpoint summaries are accepted; queued afterok jobs held submit slots.
