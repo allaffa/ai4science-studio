@@ -33,6 +33,7 @@ binary_prototypes: [laves_c14, laves_c15, a15, sigma]
 # divertor (900-1200 degC), Terentyev et al., Nucl. Fusion 62, 026045 (2022), doi:10.1088/1741-4326/ac4062.
 temperatures_K: [300, 573, 873, 1173, 1473]
 operating_temperature_K: 1173   # 900 degC, same as cluster-dynamics-lux.yaml temperature_K
-relaxation: {fmax_eV_per_A: 0.02, max_steps: 400, maxstep_A: 0.1}
+# 1,024-site targets still lose force slowly at step 400 (6.4 -> 1.4 eV/A, r8 12-28); the competing phases converge long before.
+relaxation: {fmax_eV_per_A: 0.02, max_steps: 2000, maxstep_A: 0.1}
 stable_tolerance_eV_per_atom: 0.005
 metastable_tolerance_eV_per_atom: 0.050
