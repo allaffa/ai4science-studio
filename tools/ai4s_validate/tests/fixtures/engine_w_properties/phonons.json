@@ -28,7 +28,7 @@
    "heat_capacity_v_eV_K": 0.001,
    "lattice_parameter_A": 3.17,
    "temperature_K": 100.0,
-   "thermal_expansion_per_K": 4.5e-06,
+   "thermal_expansion_per_K": 1.35e-05,
    "volume_A3": 858.6
   },
   {
@@ -39,7 +39,7 @@
    "heat_capacity_v_eV_K": 0.001,
    "lattice_parameter_A": 3.17,
    "temperature_K": 300.0,
-   "thermal_expansion_per_K": 4.5e-06,
+   "thermal_expansion_per_K": 1.35e-05,
    "volume_A3": 858.6
   },
   {
@@ -50,7 +50,7 @@
    "heat_capacity_v_eV_K": 0.001,
    "lattice_parameter_A": 3.17,
    "temperature_K": 600.0,
-   "thermal_expansion_per_K": 4.5e-06,
+   "thermal_expansion_per_K": 1.35e-05,
    "volume_A3": 858.6
   }
  ]

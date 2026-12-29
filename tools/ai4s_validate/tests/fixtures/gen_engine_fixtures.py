@@ -38,7 +38,7 @@ tr = GBTrial(shift_A=(0.0, 0.0), overlap_A=0.1, n_atoms=40, energy_eV=-500.0, ga
 w("grain_boundary_sigma5_310", GBResult(axis=(0, 0, 1), normal=(3, 1, 0), misorientation_deg=36.87, area_A2=30.0,
                                          best=tr, trials=[tr], converged=True).model_dump(mode="json"))
 qha = [QHAPoint(temperature_K=t, volume_A3=15.9 * 54, free_energy_eV=-1.0, bulk_modulus_GPa=300.0, heat_capacity_v_eV_K=1e-3,
-                thermal_expansion_per_K=4.5e-6).model_dump() | {"lattice_parameter_A": 3.17} for t in (100.0, 300.0, 600.0)]
+                thermal_expansion_per_K=1.35e-5).model_dump() | {"lattice_parameter_A": 3.17} for t in (100.0, 300.0, 600.0)]
 w("phonons", {"n_atoms": 54, "force_calculations": 6, "force_constants_converged": True, "n_imaginary": 0, "kind": "bulk",
               "dynamically_stable": True, "max_frequency_THz": 8.0, "mean_frequency_THz": 4.0,
               "frequencies_THz": [0.0, 0.0, 0.0, 3.0, 5.0, 8.0], "harmonic": [], "qha": qha, "converged": True,
