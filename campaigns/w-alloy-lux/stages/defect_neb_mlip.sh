@@ -22,7 +22,18 @@ if [[ "${DISPATCH:-0}" == 1 ]]; then
   # --resume: after an interruption, transitions finished with the same model are kept (engine #178).
   resume=(); [[ -d "${OUTPUT_DIR}/neb-mlip" ]] && resume=(--resume)
   matsim_agents neb mlip "${CFG}" --dispatch --out "${OUTPUT_DIR}/neb-mlip" "${resume[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/neb-mlip-run.log"
-  "${MATSIM_PY}" -I "${STAGE_DIR}/check_neb_endpoints.py" "${OUTPUT_DIR}/neb-mlip" "${NEB_ENDPOINT_TOL_EV:-0.05}" || exit 1
+  # A path with an interior image below both endpoints found a deeper state between them (r8 12-29: H in a divacancy,
+  # 0.6-0.75 eV below the catalog site). Its barrier is invalid: the path moves to neb-mlip-invalid/ and kmc runs on the rest.
+  # NEB_STRICT_ENDPOINTS=1 restores the old behaviour (the stage fails).
+  if ! "${MATSIM_PY}" -I "${STAGE_DIR}/check_neb_endpoints.py" "${OUTPUT_DIR}/neb-mlip" "${NEB_ENDPOINT_TOL_EV:-0.05}" | tee "${OUTPUT_DIR}/logs/neb-endpoint-check.log"; then
+    [[ "${NEB_STRICT_ENDPOINTS:-0}" == 1 ]] && exit 1
+    mkdir -p "${OUTPUT_DIR}/neb-mlip-invalid"
+    for t in $(sed -n 's/^  \([^:]*\): interior.*/\1/p' "${OUTPUT_DIR}/logs/neb-endpoint-check.log"); do
+      mv "${OUTPUT_DIR}/neb-mlip/${t}" "${OUTPUT_DIR}/neb-mlip-invalid/${t}"
+      echo "excluded ${t}: interior image below both endpoints (see logs/neb-endpoint-check.log)"
+    done
+    "${MATSIM_PY}" -I "${STAGE_DIR}/check_neb_endpoints.py" "${OUTPUT_DIR}/neb-mlip" "${NEB_ENDPOINT_TOL_EV:-0.05}" || exit 1
+  fi
 else
   matsim_agents neb mlip "${CFG}" 2>&1 | tee "${OUTPUT_DIR}/logs/neb-mlip-plan.log"
 fi

@@ -21,7 +21,9 @@ def load(name):
 def qha_300(ph):
     for p in (ph or {}).get("qha") or []:
         if abs(p.get("temperature_K", -1) - 300.0) < 1e-6:
-            return p.get("thermal_expansion_per_K")
+            # The engine QHA gives the volume coefficient d ln V/dT; the window is linear (cubic: alpha_V / 3).
+            v = p.get("thermal_expansion_per_K")
+            return None if v is None else v / 3
 
 # (label, file stem, getter, (lo, hi) literature window or None, unit)
 CHECKS = [

@@ -16,6 +16,8 @@ fi
 DEST="${OUTPUT_DIR}/cascade-tde"; mkdir -p "${DEST}" "${OUTPUT_DIR}/logs"
 cmd=("${MATSIM_PY}" "${T}" --mlip-config "${OUTPUT_DIR}/mlip-qualification/mlip-eval.yaml" --element W --lattice bcc
   --a "${LATTICE_A:-3.184}" --short-range zbl --zbl-justification "cascade-mlip-lux.yaml short_range: zbl"
-  --window "${TDE_WINDOW_LO:-80}" "${TDE_WINDOW_HI:-120}" --out "${DEST}/tde-W.json")
+  --window "${TDE_WINDOW_LO:-80}" "${TDE_WINDOW_HI:-120}" --out "${DEST}/tde-W.json"
+  # 6^3 cells (432 atoms) let a <111> focuson wrap around and recombine; up to 200 eV left one <111> PKA without a pair (r8 12-29).
+  --cells "${TDE_CELLS:-10}" --emax "${TDE_EMAX:-300}" --steps "${TDE_STEPS:-3000}")
 if [[ "${RUN:-0}" != 1 ]]; then echo "plan (RUN=1 to execute):"; printf '  %q' "${cmd[@]}"; echo; exit 0; fi
 "${cmd[@]}" 2>&1 | tee "${OUTPUT_DIR}/logs/cascade-tde.log"
