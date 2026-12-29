@@ -28,7 +28,7 @@ sites=2*n[0]**3; out=[]
 for s,x in zip(c["species"], c["mc_composition"]):
     k=round(x*sites)
     assert abs(k-x*sites)<1e-6, f"{s}: {x*sites} is not an integer site count"
-    out.append(f"{s}:{k}")
+    if k: out.append(f"{s}:{k}")
 print(n[0], ",".join(out), c["lattice_parameter_A"])' "${CONF}")
 cmd=("${MATSIM_PY}" "${S}" --mlip-config "${DEST}/mlip.yaml" --lattice bcc --a "${LATTICE_A:-${A0}}" --cells "${CELLS}"
   --counts "${COUNTS}" --seeds ${ALLOY_ELASTIC_SEEDS:-0 1 2} --out "${DEST}/alloy-elastic.json")

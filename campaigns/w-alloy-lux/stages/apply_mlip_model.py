@@ -125,6 +125,10 @@ def main(argv=None) -> int:
     if os.environ.get("MATSIM_HYDRAGNN_CHECKPOINT"):
         node["checkpoint"] = os.environ["MATSIM_HYDRAGNN_CHECKPOINT"]
     if facts["newhead"]:
+        cap = json.loads(Path(facts["newhead"]).read_text()).get("max_neighbours")
+        # A fine-tuned head was trained with its own neighbour cap; a template's 80 truncates a 6 A cutoff.
+        if cap:
+            node["max_neighbours"] = int(cap)
         node.pop("spin", None)
         node.pop("charge", None)
         if facts["explicit_newhead"]:
