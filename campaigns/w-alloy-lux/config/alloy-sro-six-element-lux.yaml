@@ -12,7 +12,16 @@ training_compositions:
   - [0.75, 0.0625, 0.0625, 0.0625, 0.03125, 0.03125, 0.0]
   - [0.25, 0.25, 0.125, 0.125, 0.125, 0.125, 0.0]
   - [0.5, 0.125, 0.0625, 0.0625, 0.0625, 0.0625, 0.125]
-structures_per_composition: 6
+  # Pure elements fix each element's own energy; the six alloys alone leave one combination undetermined (rank 6 of 7, r8 12-29).
+  - [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # pure W
+  - [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # pure Ta
+  - [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]   # pure Cr
+  - [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]   # pure V
+  - [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]   # pure Hf
+  - [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]   # pure Mo
+  - [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]   # pure Ti
+# 13 compositions x 12 = 156 structures for the 49 pair-model parameters (36 structures, no pure elements, gave LOO 37 eV/atom, r8 12-29).
+structures_per_composition: 12
 training_supercell: [4, 4, 4]
 mc_composition: [0.625, 0.125, 0.0625, 0.09375, 0.03125, 0.0625, 0.0]
 mc_supercell: [4, 4, 4]
