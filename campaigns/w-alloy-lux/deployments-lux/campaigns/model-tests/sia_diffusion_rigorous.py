@@ -48,6 +48,25 @@ def calc_for(mlip):
     return make_mlip_calculator(mlip)
 
 
+def bcc_fraction(atoms):
+    """Fraction of atoms whose 14 nearest neighbours split 8 + 6 at the bcc ratio d2/d1 = 2/sqrt(3) (within 6 %).
+
+    A perfect bcc crystal gives 1; hcp, fcc or a liquid give 0. Call it on time-averaged positions: instantaneous thermal
+    displacements of 0.1-0.2 A alone lower it to 0.4-0.8, while averaging over a few ps keeps a crystal near 1.
+    """
+    from ase.neighborlist import neighbor_list
+
+    i, d = neighbor_list("id", atoms, 1.25 * atoms.get_volume() ** (1 / 3) / round((len(atoms) / 2) ** (1 / 3)))
+    good = 0
+    for k in range(len(atoms)):
+        r = np.sort(d[i == k])[:14]
+        if len(r) < 14:
+            continue
+        first, second = r[:8].mean(), r[8:].mean()
+        good += abs(second / first - 2 / math.sqrt(3)) < 0.06 * 2 / math.sqrt(3) and r[7] < 0.5 * (first + second) < r[8] + 0.15
+    return good / len(atoms)
+
+
 def lattice_at(element, a0, temperature, mlip, repeat, steps, seed):
     """Zero-pressure lattice constant of the perfect crystal; also an rms drift to detect melting."""
     atoms = bulk(element, "bcc", a=a0, cubic=True).repeat(repeat)
@@ -65,7 +84,9 @@ def lattice_at(element, a0, temperature, mlip, repeat, steps, seed):
     half = len(pos) // 2
     drift = pos[-1] - pos[half]
     drift -= drift.mean(axis=0)
-    return float(tail.mean()), float(np.sqrt(np.mean(np.sum(drift**2, axis=1))))
+    mean = atoms.copy()
+    mean.positions = np.mean(pos[-20:], axis=0)  # last 2 ps; ASE NPT does not wrap, and the cell barely changes
+    return float(tail.mean()), float(np.sqrt(np.mean(np.sum(drift**2, axis=1)))), bcc_fraction(mean)
 
 
 def sia_cell(element, a, repeat):
@@ -197,10 +218,13 @@ def main():
             key = f"{t:g}K-r{a.repeat}-seed{seed}"
             if key in rep["runs"]:
                 continue
-            aT, drift = lattice_at(a.element, a.a0, t, mlip, a.repeat, 20000, seed)
-            run = {"T_K": t, "seed": seed, "repeat": a.repeat, "lattice_A": aT, "perfect_rms_drift_A": drift}
+            aT, drift, bcc_perfect = lattice_at(a.element, a.a0, t, mlip, a.repeat, 20000, seed)
+            run = {"T_K": t, "seed": seed, "repeat": a.repeat, "lattice_A": aT, "perfect_rms_drift_A": drift,
+                   "bcc_fraction_perfect": bcc_perfect}
             if drift > 1.0:
                 run["problems"] = ["perfect crystal not solid in the model at this temperature"]
+            elif bcc_perfect < 0.8:
+                run["problems"] = [f"perfect crystal lost bcc order (bcc fraction {bcc_perfect:.2f}): not bcc at this temperature in the model"]
             else:
                 atoms, sites = sia_cell(a.element, aT, a.repeat)
                 atoms.calc = calc_for(mlip)
@@ -209,7 +233,13 @@ def main():
                                                sample_every=int(frame_fs / 2), equilibration_friction_inv_ps=10.0, seed=seed)
                 traj = run_diffusion_md(atoms, lambda: calc_for(mlip), t, settings)
                 centre, axis = track(traj.positions_A, np.asarray(traj.cells_A[0]), sites)
-                run.update(analyse(centre, axis, frame_fs), mean_T_K=traj.mean_temperature_K, problems=traj.problems)
+                run.update(analyse(centre, axis, frame_fs), mean_T_K=traj.mean_temperature_K, problems=list(traj.problems))
+                last = atoms.copy()
+                last.positions = np.mean(traj.positions_A[-40:], axis=0)  # last 2 ps (frames 50 fs apart)
+                last.wrap()
+                run["bcc_fraction_end"] = bcc_fraction(last)
+                if run["bcc_fraction_end"] < 0.8:
+                    run["problems"].append(f"defect cell lost bcc order during MD (bcc fraction {run['bcc_fraction_end']:.2f})")
             rep["runs"][key] = run
             rp.write_text(json.dumps(rep, indent=1) + "\n")
             print(a.element, key, {k: (f"{v:.3g}" if isinstance(v, float) else v) for k, v in run.items() if k not in ("seed", "T_K")}, flush=True)
@@ -247,5 +277,20 @@ def summarise(rep):
         print(rep["element"], q, f"Ea = {f['Ea_eV']:.3f} +- {f['Ea_sigma_eV']:.3f} eV", f["problems"], flush=True)
 
 
+def combine(paths, out):
+    """Pool the runs of several per-seed reports of one element and cell size into one report, then fit."""
+    reps = [json.loads(Path(p).read_text()) for p in paths]
+    rep = {k: v for k, v in reps[0].items() if k not in ("runs", "per_temperature", "arrhenius")}
+    rep["runs"] = {}
+    for p, r in zip(paths, reps):
+        for k, v in r["runs"].items():
+            rep["runs"][f"{Path(p).parent.name}:{k}"] = v
+    rep["combined_from"] = [str(p) for p in paths]
+    summarise(rep)
+    Path(out).write_text(json.dumps(rep, indent=1) + "\n")
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "combine":
+        sys.exit(combine(sys.argv[3:], sys.argv[2]))
     sys.exit(main())
