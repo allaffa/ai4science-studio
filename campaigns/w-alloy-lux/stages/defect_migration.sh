@@ -111,9 +111,6 @@ exit \${rc}"
       printf '%s\n' "#!/usr/bin/env bash" "set -euo pipefail" \
         "export MATSIM_AGENTS_REPO=${MATSIM_AGENTS_REPO} MATSIM_PY=${MATSIM_PY}" "source ${STAGE_DIR}/_common.sh" \
         "source ${MATSIM_AGENTS_REPO}/deployments/lux/launchers/_lux-qe-env.sh" \
-        "# Lux multi-node QE (12-29): keep site NIC pinning (pinning off froze NEB on mixed bnxt_re/ionic NICs) and" \
-        "# cap the UCX registration cache (unbounded, it exhausted ionic max_mr=32767: ibv_reg_mr EINVAL after 5-10 NEB iterations)." \
-        "export SLURM_UCX_PINNING_ENABLE=1 UCX_RCACHE_MAX_REGIONS=\${UCX_RCACHE_MAX_REGIONS:-2048} UCX_RCACHE_MAX_SIZE=\${UCX_RCACHE_MAX_SIZE:-4G} UCX_RCACHE_MAX_UNRELEASED=\${UCX_RCACHE_MAX_UNRELEASED:-512M}" \
         "export PYTHONPATH=${MATSIM_AGENTS_REPO}/src  # _lux-qe-env.sh unsets it; the venv copy of matsim_agents is stale" \
         "export PW_BIN=${QE_BIN_DIR:?set QE_BIN_DIR}/pw.x NEB_BIN=${QE_BIN_DIR}/neb.x RELAX_NODES=${RELAX_NODES} NEB_NODES=${NEB_NODES}" \
         "${run_cmd}" > "${run_dir}/submit-${step}.sh"
