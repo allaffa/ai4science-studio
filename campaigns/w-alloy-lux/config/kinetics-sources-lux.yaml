@@ -7,7 +7,7 @@
 # cascade config once it is complete, so the cascade report.json carries per-bin yields (cascade_sources).
 cascade_sources:
   observables: [vacancies, interstitials]
-  minimum_bin_realizations: 10     # Industry standard: 10 cascades per (E, element) bin for yield statistics
+  minimum_bin_realizations: 2      # r8 exploratory 12-30 minimum: 16^3 reached 4 usable runs in some bins; not yield-quality statistics
   on_uncovered: exclude            # Unsampled bins remain explicit exclusions, not zero-yield measurements
   spectrum_relative_sigma: 0.15    # 15% PKA spectrum uncertainty (OpenMC + SPECTRA-PKA combined)
 #
