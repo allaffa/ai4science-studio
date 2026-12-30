@@ -17,6 +17,9 @@ if mode == "host":
     c["vars"].update(ELEMENT=el, ALLOY_PARTNER=tab["alloy_partner"], OUTPUT_DIR=f"host-{el}")
     c["material"]["lattice_parameter_A"] = tab["lattice_parameter_A"]
     c["alloy"]["enabled"] = False          # six-element alloy handled by alloy_sro_mc
+    if "stacking_fault_size" in tab:
+        for sf in c["stacking_faults"]:
+            sf["size"] = list(tab["stacking_fault_size"])
 elif mode == "alloy":
     out = sys.argv[2]
     a = yaml.safe_load(pathlib.Path(os.environ.get("ALLOY_CONFIG", cfg_dir / "alloy-sro-six-element-lux.yaml")).read_text())
