@@ -127,7 +127,7 @@ engine:
   # MATSIM_DFT_NPOOL/TIMEOUT_SEC, MATSIM_MAX_NODE_HOURS) plus #171-#196 (Max's pin; his config/ files use the #196 relax/NEB force_growth_threshold keys, which
   # 052a62a rejects). Bumped with tools/hpc/pin_bump_check.sh: only the pin lines and the S5a header of the goldens changed. The launcher requires HEAD == engine.commit.
   repo: ORNL/matsim-agents
-  commit: 091aec0877042af73950ec8df964cec1fe67d710
+  commit: b4bfdf768ac2360ffe7b3f70724367151bf07e0e
   scf_profile: hard-metal-conservative   # engine-owned SCF-solver profile, by name (exported as AI4S_SCF_PROFILE); not a physics override
   application: examples/fusion_bcc_1024/application.yaml
   workflow_config: examples/fusion_bcc_1024/campaign.yaml
