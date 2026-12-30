@@ -95,6 +95,21 @@ def merge_sources(cd_in: Path, sources: Path, cd_out: Path) -> int:
     return 0
 
 
+def host_defect_spectrum(path: Path, out: Path) -> int:
+    data = _load(path)
+    host = set(data["scenario"]["composition"])
+    zeroed = []
+    for entry in data["spectra"]:
+        element = entry["species"]["element"]
+        kind = entry.get("product_kind")
+        if kind == "emitted_light_ion" or (kind == "transmutation_daughter" and element not in host):
+            entry["rates"] = [0.0] * len(entry["rates"])
+            zeroed.append(element)
+    out.write_text(json.dumps(data, indent=2) + "\n")
+    print(f"host-defect spectrum: zeroed {len(zeroed)} product entries for {sorted(set(zeroed))}")
+    return 0
+
+
 def prepare_network(config: Path, network: Path, manifest: Path, out: Path) -> int:
     cfg = _load(config)
     raw = json.loads(network.read_text())
@@ -219,6 +234,8 @@ def main(argv: list[str]) -> int:
         return section(Path(args[0]), args[1], Path(args[2]))
     if cmd == "merge-sources" and len(args) == 3:
         return merge_sources(*map(Path, args))
+    if cmd == "host-defects" and len(args) == 2:
+        return host_defect_spectrum(*map(Path, args))
     if cmd == "prepare-network" and len(args) == 4:
         return prepare_network(*map(Path, args))
     sys.exit(__doc__)

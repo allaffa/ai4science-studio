@@ -6,9 +6,11 @@ import sys
 from pathlib import Path
 
 import yaml
-
 from matsim_agents.workflows.radiation.integrated import DisplacementSpectrum
-from matsim_agents.workflows.radiation.source_terms import CascadeSourceSpec, build_cascade_sources
+from matsim_agents.workflows.radiation.source_terms import (
+    CascadeSourceSpec,
+    build_cascade_sources,
+)
 
 report_path = Path(sys.argv[1])
 spectrum_path = Path(sys.argv[2])
