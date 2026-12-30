@@ -283,6 +283,46 @@ their limits, as in every earlier model.
 - **Hf:** a small imaginary phonon and C12 15 % low; Hf vibrations and thermal properties need caution.
 - **W vacancy migration** about 0.2-0.4 eV below PBE: jump rates from the model are too fast.
 - **Magnetic Cr next to Hf, Ti and Mo:** only 14 such frames in training; the other 25 come in the next training.
+- **Low-energy recoils (W):** displacement thresholds 40 / 92.5 / 50 eV along <100> / <110> / <111> (mean 61 eV, window 80-120 eV); cascades
+  from this model likely overcount defects.
+- **bcc Ti and Hf at high temperature:** see section 4; no interstitial dynamics in these hosts.
+
+## 4. Use in the r8 campaign (12-29 to 12-30)
+
+Stages run with the selected model (`r8/chain/`, log `r8/m3-improvement-log.md`):
+
+| Stage | Result |
+|---|---|
+| alloy_elastic | C11 426, C12 169, C44 95 GPa |
+| alloy_sro_mc | cluster expansion LOO 2.55 meV/atom after adding the 7 pure elements (the first fit was rank 6 of 7) |
+| md_thermal_expansion | MD 5.2e-6/K at 300 K, model QHA 1.4e-6/K; diagnostic only |
+| cascade_tde (10^3 cell) | outside the W window (above) |
+| defect_neb_mlip, kmc | 25 barriers: vacancy 1.2-1.5 eV, divacancy 0.75-1.5 eV, dumbbell rotation 0.28 eV; one path excluded (a lower H site) |
+| cascades | the 8^3 cell (25 A) was too small: in all 16 excluded cascades the damage reached the thermostat layer or more than half the cell; rerun at 16^3 (51 A), running |
+
+**Self-interstitial diffusion** (`model-tests/sia_diffusion_rigorous.py`; 6^3 cells, zero-pressure volume per temperature, 3 seeds x 6 temperatures,
+121 ps each; the interstitial is followed through the doubly occupied Wigner-Seitz cell and its <111> axis):
+
+| Host | T (K) | 1D glide Ea (eV) | Rotation Ea (eV) | Runs kept |
+|---|---|---|---|---|
+| W | 800-2400 | 0.044 +- 0.008 | 0.077 +- 0.011 | 18/18 |
+| Ta | 800-2400 | 0.037 +- 0.006 | 0.108 +- 0.015 | 18/18 |
+| Mo | 700-2000 | 0.055 +- 0.007 | 0.062 +- 0.010 | 18/18 |
+| V | 600-1700 | 0.023 +- 0.007 | 0.007 +- 0.006 (reduced chi2 16) | 18/18 |
+| Cr | 600-1700 | 0.153 +- 0.016 | 0.100 +- 0.009 | 17/18 (one 1700 K run blew up) |
+
+- Glide is nearly barrierless in W, Ta, Mo and V (D_1D 3-9e-8 m^2/s); Cr glides more slowly and with a higher barrier.
+- Rotations reach 3.6e11 per s, a mean dwell of about 3 ps against the 1 ps needed to count one; the rotation barriers are therefore lower bounds. They are pure-metal values
+  and not comparable with the 0.28 eV alloy NEB rotation.
+- The 3D tracer coefficient has no meaningful Arrhenius fit (negative apparent Ea in W and Ta): glide and rotation compete within the run length.
+- Cell size: W at 1600 K gives D_1D 4.4e-8 m^2/s in both 4^3 and 6^3 cells.
+- **Ti and Hf failed** (`Ti-combined.log`, `Hf-combined.log`): perfect bcc Hf loses bcc order at 2075-2450 K (bcc fraction 0.06-0.19); bcc Ti is stable
+  at 1250-1400 K but the interstitial cell blows up (mean temperature 1e7-2e8 K), and above 1550 K the crystal melts. The rejection checks removed every run.
+  Fix: DFT frames of hot bcc Ti and Hf and of Ti/Hf interstitials in the next training.
+
+**DFT vacancy-hop NEBs** (QE, 16-atom proxy cells, 4 nodes each): 21 paths converged with barriers 1.15-2.01 eV. Ferromagnetic and antiferromagnetic
+paths match the nonmagnetic one within about 1 meV, except H07 (FM 1.17, NM 1.29 eV). H14 FM and AFM needed mixing_beta 0.1 (both 1.52 eV; NM 1.54 eV).
+All are 'converged, unqualified' (no climbing image).
 
 ## Problems and mistakes
 
@@ -297,6 +337,10 @@ their limits, as in every earlier model.
 | The final training waited on DFT jobs by number; resubmitted jobs got new numbers | it could have started too early | A login-node helper added new DFT jobs to the wait list |
 | 14 of 123 finished relaxations, all with Hf or hcp Ti (e.g. Hf27Ti27, W27Hf27, the W39Hf14 vacancy) | did not converge | Their steps are in the corpus; not restarted |
 | Two hot `round-2-diverse` frames | SCF stalled at 1e-8 and 5e-5 Ry | Left out |
+| Multi-node QE on Lux after the site NIC pinning (12-17) | NEBs died with `ibv_reg_mr` errors after 5-10 iterations; with pinning off they froze | Pinning kept, UCX registration cache capped (matsim-agents #217, #218; pin 16a4d1ed) |
+| NEB endpoint relaxations hit their 2 h limit | 20 NEBs were never submitted | Relaxations requeue themselves from their checkpoint (`defect_migration.sh`) |
+| The chain ran alloy_sro_mc without `RUN=1` | one wasted job | Rerun with `RUN=1` |
+| First interstitial diffusion in a 4^3 cell | no temperature dependence: 1D glide crossed the periodic cell about 7 times | Rigorous method above |
 
 Conclusions that were later corrected: that hot data was the limit (study section 7), that the larger output MLP was ahead (validation only), that
 pretrained weights cannot be reused at another cutoff, and that the longer cutoff adds nothing (both section 9).
@@ -325,7 +369,9 @@ GPU training is not bitwise reproducible; expect the seed scatter above.
 
 ## Still open
 
-- The 25 unfinished `round-2-magnetic` frames and the last relaxations go into the next training.
+- The 25 unfinished `round-2-magnetic` frames and the last relaxations go into the next training, with hot bcc Ti/Hf and Ti/Hf interstitial frames.
+- 16^3 cascades and the stages after them (kinetics sources, cluster dynamics, material classification).
+- Low W displacement thresholds (section 3) and the competing-phase targets that do not relax in 2,000 steps.
 - The smooth norm exists only as the patch here. Before deployment beyond this campaign it needs a HydraGNN pull request, then an engine pin, then the campaign pin.
 - Very small forces, Hf phonons and the low W vacancy barrier (above). A training term on force differences between displaced frames of one cell is a candidate,
   not tested.
