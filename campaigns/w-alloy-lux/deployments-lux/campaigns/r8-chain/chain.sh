@@ -16,12 +16,12 @@ C=$R/chain
 mkdir -p "$C/logs" "$C/status" "$C/jobs"
 LATTICE_A=$("$D/matsim-agents/.venv/bin/python" -c 'import json,sys;print(json.load(open(sys.argv[1]))["lattice_parameter_A"])' "$R/host/W/equilibrium.json")
 
-declare -A HOURS=([alloy_sro_mc]=02:00:00 [md_thermal_expansion]=03:00:00 [cascade_tde]=04:00:00 [defect_catalog]=04:00:00
-                  [defect_neb_mlip]=12:00:00 [kmc]=01:00:00 [cascades]=12:00:00 [kinetics_sources]=01:00:00
+declare -A HOURS=([alloy_sro_mc]=02:00:00 [md_thermal_expansion]=03:00:00 [cascade_tde]=12:00:00 [defect_catalog]=04:00:00
+                  [defect_neb_mlip]=12:00:00 [kmc]=01:00:00 [cascades]=24:00:00 [kinetics_sources]=01:00:00
                   [cluster_dynamics]=02:00:00 [material_classification]=01:00:00)
-declare -A ARGS=([alloy_sro_mc]="" [md_thermal_expansion]="RUN=1 LATTICE_A=$LATTICE_A" [cascade_tde]="RUN=1 LATTICE_A=$LATTICE_A"
+declare -A ARGS=([alloy_sro_mc]="RUN=1" [md_thermal_expansion]="RUN=1 LATTICE_A=$LATTICE_A" [cascade_tde]="RUN=1 LATTICE_A=$LATTICE_A"
                  [defect_catalog]="RELAX=1 LATTICE_A=$LATTICE_A" [defect_neb_mlip]="DISPATCH=1" [kmc]=""
-                 [cascades]="RUN=1 LATTICE_A=$LATTICE_A" [kinetics_sources]="" [cluster_dynamics]="SOLVE=1" [material_classification]="")
+                 [cascades]="RUN=1 LATTICE_A=$LATTICE_A CASCADE_CELLS=16" [kinetics_sources]="" [cluster_dynamics]="SOLVE=1" [material_classification]="")
 declare -A AFTER=([alloy_sro_mc]="" [md_thermal_expansion]="" [cascade_tde]="" [defect_catalog]="" [defect_neb_mlip]="defect_catalog"
                   [kmc]="defect_neb_mlip" [cascades]="cascade_tde" [kinetics_sources]="cascades"
                   [cluster_dynamics]="kmc kinetics_sources" [material_classification]="cluster_dynamics alloy_sro_mc")

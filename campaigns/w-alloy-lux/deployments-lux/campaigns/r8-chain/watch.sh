@@ -5,14 +5,14 @@
 #   a second failure is left for a person, written to ALERT;
 # - a chain stage that ran out of time (TIMEOUT) is resubmitted with twice the time limit (stages resume where they stopped);
 # - when the DFT NEB network test ends, its outcome is logged (it decides whether the other 9 hops are rerun).
-# Stops when every chain stage has a final state, or after 30 hours.
+# Stops when every chain stage has a final state, or after 48 hours.
 set -uo pipefail
 D=/lustre/orion/lrn130/proj-shared/mlupopa/DarioDemo
 R=$D/runs/walloy-20261218-r8
 C=$R/chain
 LOG=$C/watch.log
 ALERT=$C/ALERT
-end=$(( $(date +%s) + 30 * 3600 ))
+end=$(( $(date +%s) + 48 * 3600 ))
 declare -A tries
 note() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
@@ -48,10 +48,10 @@ while (( $(date +%s) < end )); do
         pending=1 ;;
     esac
   done < "$C/status.txt"
-  for f in "$R/sia-diffusion/production-job" ; do
+  for f in "$R/sia-diffusion/production-job" "$R/sia-diffusion/rigorous/test-job" "$R/sia-diffusion/rigorous/production-job" "$R/sia-diffusion/rigorous/tihf-job"; do
     j=$(cat "$f" 2>/dev/null); [[ -n $j ]] && note "diffusion $j $(squeue -h -j "$j" -o '%T %M' 2>/dev/null || sacct -n -X -j "$j" -o State | head -1)"
   done
-  for j in 513570 513585; do
+  for j in 514148 513585; do
     s=$(squeue -h -j "$j" -o '%j %T %M' 2>/dev/null); [[ -n $s ]] && note "side $j $s" || note "side $j ended $(sacct -n -X -j "$j" -o JobName%30,State,Elapsed | head -1 | tr -s ' ')"
   done
   H=$R/hypotheses/cycle-001/H08/run/neb/nonmagnetic/neb/qe/neb.stage1.out
