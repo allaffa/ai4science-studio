@@ -14,6 +14,10 @@ RESUME=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/resume_ci.py
 LOG=$RUN_ROOT/hypotheses/neb-ci-resubmit.log
 for d in "$C"/*/run/neb/*; do
   [[ -f $d/submit-neb.cmd && -f $d/neb/neb-result.json ]] || continue
+  if [[ -s $d/neb-ci-submitted ]]; then
+    prior=$(sed 's/.*://' "$d/neb-ci-submitted")
+    [[ -n $(squeue -h -j "$prior" 2>/dev/null) ]] && continue
+  fi
   grep -q '"state": "converged' "$d/neb/neb-result.json" || continue
   old=$(ls -dt "$d"/neb-noci-* 2>/dev/null | head -1 || true)
   if [[ -n $old ]]; then
