@@ -1,4 +1,4 @@
-campaign w-alloy-lux on site lux; engine pin 16a4d1ed1dccf985a24936de01a058b653b2e639
+campaign w-alloy-lux on site lux; engine pin fda01ffa60e08b687c8c16b96cbbba0b307c8035
 allocation nodes: 8; dft enabled: True
 ACTIVE LLM binding: claude-opus-amazon (campaign llm.default) host=mag.genesis.americansciencecloud.org model=claude-opus-5-5@amazon cap=32768 verified=True
 binding claude-opus-amazon (default): model=claude-opus-5-5@amazon url=https://mag.genesis.americansciencecloud.org/v1 cap=32768 verified=True unresolved=[]
