@@ -33,12 +33,14 @@ lg, ck = os.environ["MATSIM_HYDRAGNN_LOGDIR"], os.environ["MATSIM_HYDRAGNN_CHECK
 t = pathlib.Path(os.environ["STAGE_DIR"], "..", "config", "cascade-mlip-lux.yaml").read_text()
 # The engine requires the cell to have exactly the spectrum composition, which is the branch composition.
 frac = json.loads(pathlib.Path(os.environ["SPEC"]).read_text())["spectrum"]["scenario"]["composition"]
-sites = 2 * 8 ** 3
+# 8^3 (25 A) let cascades reach the thermostat layer and their periodic images (r8, 12-29): CASCADE_CELLS=16 gives 51 A.
+cells = int(os.environ.get("CASCADE_CELLS", "8"))
+sites = 2 * cells ** 3
 composition = {el: round(f * sites) for el, f in frac.items()}
 off = {el: f for el, f in frac.items() if abs(f * sites - composition[el]) > 1e-6}
 if off or sum(composition.values()) != sites:
     raise SystemExit(f"FAIL: spectrum composition {frac} is not whole sites on the {sites}-site cascade cell: {off}")
-for k, v in {"LATTICE_A": os.environ["A"], "SPECTRUM_FILE": json.dumps(os.environ["SPEC"]), "MODEL_IDENTITY": json.dumps("pending"),
+for k, v in {"N_CELLS": str(cells), "LATTICE_A": os.environ["A"], "SPECTRUM_FILE": json.dumps(os.environ["SPEC"]), "MODEL_IDENTITY": json.dumps("pending"),
                          "COUNTS": json.dumps(composition), "LOGDIR": json.dumps(lg), "CHECKPOINT": json.dumps(ck)}.items():
     t = t.replace(f"@@{k}@@", v)
 pathlib.Path(os.environ["OUT"]).write_text(t)'

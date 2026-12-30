@@ -7,7 +7,7 @@ seed: 7
 material:
   element: W
   lattice_parameter_A: @@LATTICE_A@@
-  n_cells: 8
+  n_cells: @@N_CELLS@@
   counts: @@COUNTS@@
 pka:
   spectrum_file: @@SPECTRUM_FILE@@
