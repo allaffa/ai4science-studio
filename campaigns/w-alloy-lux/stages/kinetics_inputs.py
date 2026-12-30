@@ -189,8 +189,8 @@ def prepare_network(config: Path, network: Path, manifest: Path, out: Path) -> i
             raise ValueError("invalid transport evidence")
         rate = frequency * int(event.get("multiplicity", 1)) * math.exp(-barrier / (8.617333262145e-5 * temperature))
         diffusion = rate * distance ** 2 / 6
-        states = transport[name]
-        states[event["source_id"]] = states.get(event["source_id"], 0.0) + diffusion
+        per_source = transport[name]
+        per_source[event["source_id"]] = per_source.get(event["source_id"], 0.0) + diffusion
         contributions.append({"event": event["transition_id"], "state": name, "rate_per_s": rate,
                               "distance_m": distance, "diffusion_m2_s": diffusion,
                               "prefactor_note": event.get("prefactor_note")})

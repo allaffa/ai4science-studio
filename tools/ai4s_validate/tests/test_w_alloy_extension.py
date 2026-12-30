@@ -650,7 +650,9 @@ def test_mobility_reduction_uses_hop_rates_and_records_fallbacks(tmp_path):
     (tmp_path / "network.json").write_text(json.dumps(network))
     (tmp_path / "manifest.json").write_text(json.dumps({"entries": [{"entry_id": "vac", "ref_keys": ["V"]}]}))
     helper.prepare_network(tmp_path / "config.yaml", tmp_path / "network.json", tmp_path / "manifest.json", tmp_path / "out.yaml")
-    mobility = yaml.safe_load((tmp_path / "out.yaml").read_text())["mobilities"][0]
+    out = yaml.safe_load((tmp_path / "out.yaml").read_text())
+    assert out["states"]["v"]["n_vacancies"] == 1 and all(isinstance(v, dict) for v in out["states"].values())
+    mobility = out["mobilities"][0]
     assert math.isclose(mobility["diffusivity_m2_s"], 1e13 * 2 * (2e-10) ** 2 / 6)
     assert "migration_barrier_eV" not in mobility
     provenance = json.loads((tmp_path / "mobility-provenance.json").read_text())
