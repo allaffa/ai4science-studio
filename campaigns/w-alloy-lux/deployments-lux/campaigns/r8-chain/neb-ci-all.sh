@@ -1,28 +1,41 @@
 #!/bin/bash
-# Restart every converged r8 DFT vacancy hop as a manual climbing-image NEB (owner 12-30).
-# The first NEB path is kept as neb-noci-YYYYMMDDTHHMM; endpoints, cutoffs and the Lux network settings are unchanged.
+# Restart a converged QE no-CI NEB as a stage-2 manual climbing-image run (owner 12-30).
+# The first-stage directory is preserved, and the engine records stage 2 in the same neb workflow.
 set -euo pipefail
-C=${RUN_ROOT:?set RUN_ROOT}/hypotheses/cycle-001
+RUN_ROOT=${RUN_ROOT:?set RUN_ROOT}
+: "${ACCOUNT:?set Slurm account}"
+D=$(cd "$RUN_ROOT/../.." && pwd)
+C=$RUN_ROOT/hypotheses/cycle-001
+STUDIO=$D/walloy-run-20261218-200
 X=ALL,SLURM_UCX_PINNING_ENABLE=1,UCX_RCACHE_MAX_REGIONS=2048,UCX_RCACHE_MAX_SIZE=4G,UCX_RCACHE_MAX_UNRELEASED=512M
-LOG=$C/../neb-ci-resubmit.log
+PY=$D/matsim-agents/.venv/bin/python
+ENGINE=$D/matsim-agents-pin-df954020
+LOG=$RUN_ROOT/hypotheses/neb-ci-resubmit.log
 for d in "$C"/*/run/neb/*; do
-  [[ -f $d/submit-neb.cmd && -f $d/neb/neb-result.json && ! -f $d/neb-ci-submitted ]] || continue
-  grep -q '"state": "converged' "$d/neb/neb-result.json" || continue
-  root=$(dirname "$(dirname "$d")")
-  config=$root/neb-config.yaml
-  ci=$root/neb-config-ci.yaml
-  if [[ ! -f $ci ]]; then
-    { cat "$config"; echo "  ci_scheme: manual"; echo "  climbing_images: [3]"; } > "$ci"
+  [[ -f $d/submit-neb.cmd && -f $d/neb-ci-submitted ]] || continue
+  old=$(ls -dt "$d"/neb-noci-* 2>/dev/null | head -1 || true)
+  if [[ -n $old ]]; then
+    if [[ -d $d/neb ]]; then
+      mv "$d/neb" "$d/neb-ci-failed-$(date +%Y%m%dT%H%M%S)"
+    fi
+    mv "$old" "$d/neb"
+  elif [[ ! -f $d/neb/qe/neb.stage2.in ]]; then
+    continue
   fi
-  cd "$d"
-  mv neb "neb-noci-$(date +%Y%m%dT%H%M)"
-  sed "s#${config}#${ci}#" submit-neb.sh > submit-neb-ci.sh
-  chmod +x submit-neb-ci.sh
-  set -a; source submit-neb.env; set +a
-  cmd=$(cat submit-neb.cmd)
-  cmd=${cmd/submit-neb.sh/submit-neb-ci.sh}
+  rm -f "$d/neb-ci-submitted"
   state=$(basename "$d")
   h=$(basename "$(dirname "$(dirname "$(dirname "$d")")")")
-  j=$(eval "${cmd/sbatch --parsable/sbatch --parsable --export=$X -J walloy-nebci-$h-$state}")
-  echo "$(date '+%F %T') $h-$state neb-ci:$j" | tee -a "$LOG" > neb-ci-submitted
+  job=$d/submit-neb-ci-resume.sh
+  printf '%s\n' '#!/bin/bash' 'set -euo pipefail' \
+    "source $STUDIO/campaigns/w-alloy-lux/stages/_common.sh" \
+    "source $ENGINE/deployments/lux/launchers/_lux-qe-env.sh" \
+    "export PYTHONPATH=$ENGINE/src" \
+    "cd \"$d\"" \
+    "$PY -m matsim_agents.cli neb resume \"$d/neb\" --kind ci --nstep-path 200 --run" \
+    "exec $PY -m matsim_agents.cli neb inspect \"$d/neb\"" > "$job"
+  chmod +x "$job"
+  set -a; source "$d/submit-neb.env"; set +a
+  j=$(env -u PYTHONPATH -u LD_LIBRARY_PATH sbatch --parsable --export="$X" -A "$ACCOUNT" -p batch -N 4 --gpus-per-node=8 --exclusive -t 06:00:00 \
+    -J "walloy-nebci-$h-$state" -o "$d/neb-ci-%j.out" "$job")
+  echo "$(date '+%F %T') $h-$state resume-stage2:$j" | tee -a "$LOG" > "$d/neb-ci-submitted"
 done
