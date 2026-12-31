@@ -39,7 +39,8 @@ if ! "${py}" -m campaign_agents.env_guard record --root "${root}" --repo "${repo
 fi
 while [[ ! -e "${root}/STOP" ]]; do
   date -u +%FT%TZ > "${root}/agents/driver.heartbeat"
-  "${py}" -m campaign_agents hypotheses "${campaign}" --output-dir "${root}"
+  # DRIVER_NO_LLM=1: ticks without LLM proposals and review explanations (for an unavailable LLM endpoint).
+  "${py}" -m campaign_agents hypotheses "${campaign}" --output-dir "${root}" ${DRIVER_NO_LLM:+--no-llm}
   verdict="$("${py}" -m campaign_agents hypotheses-status "${campaign}" --output-dir "${root}")"
   printf '%s %s\n' "$(date -u +%FT%TZ)" "${verdict}"
   [[ "${verdict}" != complete* && "${verdict}" != halted* ]] || exit 0
