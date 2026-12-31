@@ -1,8 +1,10 @@
-"""Round 3: hot bcc Ti/Hf, Ti/Hf SIAs and very close W pairs.
+"""Round 3: hot bcc Ti/Hf, Ti/Hf SIAs, very close W pairs, and AFM Cr close pairs and dumbbells.
 
 The frame groups directly target the r8 failures: the bcc Hf cell loses order, a Ti-Ti dumbbell
-blows up, and W displacement thresholds are too low. All labels remain DFT; no model proposed
-or relaxed these geometries.
+blows up, W displacement thresholds are too low, and with AFM moments a Cr dumbbell collapses to
+a 0.72 A pair (no short-range repulsion) and its MD explodes. Cr frames start AFM on the two bcc
+sublattices; an inserted atom starts on the sign of the site it splits. All labels remain DFT; no
+model proposed or relaxed these geometries.
 
     python build_targeted.py frames OUT
 
@@ -84,18 +86,12 @@ def close_pair(atoms, direction, distance, rng):
     centre = b.cell.sum(axis=0) / 2
     i = int(np.argmin(np.linalg.norm(b.positions - centre, axis=1)))
     u = direction / np.linalg.norm(direction)
-    # closest site in the requested direction, with a short move if wrapping makes the sign change
+    # nearest site along the requested direction: along <111> the next-nearest one is aligned too, and
+    # pairing with it puts the pair on top of the atom between them
     ds = b.get_distances(i, range(len(b)), mic=True, vector=True)
-    dots = ds @ u
-    j = int(
-        np.argmax(
-            np.where(
-                (np.arange(len(b)) != i) & (dots > 0),
-                dots / (np.linalg.norm(ds, axis=1) + 1e-12),
-                -1,
-            )
-        )
-    )
+    norms = np.linalg.norm(ds, axis=1) + 1e-12
+    cos = np.where((np.arange(len(b)) != i) & (ds @ u > 0), ds @ u / norms, -1)
+    j = int(np.argmin(np.where(cos > cos.max() - 1e-6, norms, np.inf)))
     p = b.positions[i].copy() + b.get_distance(i, j, mic=True, vector=True) / 2
     b.positions[i] = p - u * distance / 2
     b.positions[j] = p + u * distance / 2
@@ -110,7 +106,7 @@ def main():
     r = f0.Round(MASTER)
     frames = []
 
-    def add(atoms, kind, variant, group, test, ordering, a):
+    def add(atoms, kind, variant, group, test, ordering, a, mag="nm", start=None):
         atoms.calc = None
         atoms.info = {}
         for name in set(atoms.arrays) - {"numbers", "positions"}:
@@ -126,7 +122,8 @@ def main():
             "md" if kind == "hot" else "def",
             key,
             variant,
-            "nm",
+            mag,
+            start=start,
             training=not test,
             extra={"group": group, "kind": kind},
         )
@@ -180,9 +177,25 @@ def main():
                 a,
             )
 
+    parent, atoms, a, info = host(r, "Cr")
+    afm = f0.start_moments(atoms, a, "afm")
+    for axis, direction in {k: AXES[k] for k in ("110", "111")}.items():
+        for distance in (0.7, 0.9, 1.1, 1.3, 1.5, 1.7, 1.9, 2.1):
+            rng = r.rng(parent, "targeted-close-Cr", axis, f"d{int(distance * 10)}")
+            b = close_pair(atoms, direction, distance, rng)
+            add(b, "close", f"close-cr-{axis}-d{int(distance * 10)}", "Cr", distance in (1.1, 1.9),
+                info["ordering"], a, "afm", afm)
+    centre = int(np.argmin(np.linalg.norm(atoms.positions - atoms.cell.sum(axis=0) / 2, axis=1)))
+    for axis, direction in AXES.items():
+        for distance in (0.8, 1.0, 1.2, 1.5):
+            rng = r.rng(parent, "targeted-sia-Cr", axis, f"d{int(distance * 10)}")
+            b = sia(atoms, "Cr", direction, distance, rng)
+            add(b, "sia", f"sia-cr-{axis}-d{int(distance * 10)}", "Cr", distance == 1.0,
+                info["ordering"], a, "afm", np.append(afm, afm[centre]))
+
     clash = set(r.meta) & f0.other_round_ids(out)
     assert not clash, sorted(clash)[:5]
-    assert len(frames) == 76
+    assert len(frames) == 104
     roundtrip = f0._roundtrip([atoms for _, atoms in r.frames])
     for atoms in roundtrip:
         fid = atoms.info["frame_id"]
