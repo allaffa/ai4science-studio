@@ -72,8 +72,9 @@ for branch in sorted((run / "hypotheses" / "cycle-001").glob("H*")):
     state = json.loads(state_path.read_text())
     jobs = json.loads(jobs_path.read_text()) if jobs_path.is_file() else {}
     stages = state["stages"]
+    before = dict(stages)
     plan = []
-    for p in (state_path, jobs_path, b / "mlip-qualification", b / "current-model.env"):
+    for p in (state_path, jobs_path, b / "mlip-qualification", b / "current-model.env", b / "agents" / "stage-results"):
         backup(b, p)
 
     plan.append("current-model.env <- trunk (m3)")
@@ -110,6 +111,14 @@ for branch in sorted((run / "hypotheses" / "cycle-001").glob("H*")):
     for line in plan:
         print("   ", line)
     if apply:
+        # State merges agents/stage-results/<sid>.json over state.json when newer, so both must agree.
+        results = b / "agents" / "stage-results"
+        results.mkdir(parents=True, exist_ok=True)
+        for sid in set(before) - set(stages):
+            (results / f"{sid}.json").unlink(missing_ok=True)
+        for sid, entry in stages.items():
+            if entry is not before.get(sid):
+                (results / f"{sid}.json").write_text(json.dumps({"stage": sid, **entry}, indent=2, sort_keys=True))
         for path, data in ((state_path, state), (jobs_path, jobs)):
             tmp = path.with_suffix(".reconcile.tmp")
             tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
