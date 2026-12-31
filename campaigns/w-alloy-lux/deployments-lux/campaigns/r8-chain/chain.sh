@@ -21,7 +21,7 @@ declare -A HOURS=([alloy_sro_mc]=02:00:00 [md_thermal_expansion]=03:00:00 [casca
                   [cluster_dynamics]=02:00:00 [material_classification]=01:00:00)
 declare -A ARGS=([alloy_sro_mc]="RUN=1" [md_thermal_expansion]="RUN=1 LATTICE_A=$LATTICE_A" [cascade_tde]="RUN=1 LATTICE_A=$LATTICE_A"
                  [defect_catalog]="RELAX=1 LATTICE_A=$LATTICE_A" [defect_neb_mlip]="DISPATCH=1" [kmc]=""
-                 [cascades]="RUN=1 LATTICE_A=$LATTICE_A CASCADE_CELLS=16" [kinetics_sources]="HOST_DEFECT_SPECTRUM_ONLY=1" [cluster_dynamics]="SOLVE=1" [material_classification]="")
+                 [cascades]="RUN=1 LATTICE_A=$LATTICE_A CASCADE_CELLS=16" [kinetics_sources]="HOST_DEFECT_SPECTRUM_ONLY=1" [cluster_dynamics]="SOLVE=1" [material_classification]="RUN_MODE=dispatch")
 declare -A AFTER=([alloy_sro_mc]="" [md_thermal_expansion]="" [cascade_tde]="" [defect_catalog]="" [defect_neb_mlip]="defect_catalog"
                   [kmc]="defect_neb_mlip" [cascades]="cascade_tde" [kinetics_sources]="cascades"
                   [cluster_dynamics]="kmc kinetics_sources" [material_classification]="cluster_dynamics alloy_sro_mc")
