@@ -25,7 +25,9 @@ CONF="${STAGE_DIR}/../config/kinetics-sources-lux.yaml"
 K="${OUTPUT_DIR}/kinetics"; mkdir -p "${K}" "${OUTPUT_DIR}/logs"
 SPEC="${REACTION_SPECTRUM:-${OUTPUT_DIR}/radiation/pka-spectrum-reaction.json}"
 [[ -f "${SPEC}" ]] || { echo "FAIL: ${SPEC} missing; run pka_spectra (export_pka_spectrum.py writes the reaction-labelled spectrum)"; exit 3; }
-if [[ "${HOST_DEFECT_SPECTRUM_ONLY:-0}" == 1 ]]; then
+HOST_DEFECT_SPECTRUM_ONLY="${HOST_DEFECT_SPECTRUM_ONLY:-$("${MATSIM_PY}" -I -c 'import sys,yaml
+print(int(bool((yaml.safe_load(open(sys.argv[1])).get("exploratory_continuation") or {}).get("host_defect_spectrum_only"))))' "${CONF}")}"
+if [[ "${HOST_DEFECT_SPECTRUM_ONLY}" == 1 ]]; then
   "${MATSIM_PY}" -I "${STAGE_DIR}/kinetics_inputs.py" host-defects "${SPEC}" "${K}/pka-spectrum-host-defects.json"
   SPEC="${K}/pka-spectrum-host-defects.json"
 fi

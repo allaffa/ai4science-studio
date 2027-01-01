@@ -34,7 +34,13 @@ t = pathlib.Path(os.environ["STAGE_DIR"], "..", "config", "cascade-mlip-lux.yaml
 # The engine requires the cell to have exactly the spectrum composition, which is the branch composition.
 frac = json.loads(pathlib.Path(os.environ["SPEC"]).read_text())["spectrum"]["scenario"]["composition"]
 # 8^3 (25 A) let cascades reach the thermostat layer and their periodic images (r8, 12-29): CASCADE_CELLS=16 gives 51 A.
-cells = int(os.environ.get("CASCADE_CELLS", "8"))
+# Unset: the smallest n >= 16 whose 2n^3 sites hold the composition in whole atoms (e.g. 2 % Ta needs n=20), else n=15..12.
+def whole(n):
+    return all(abs(f * 2 * n ** 3 - round(f * 2 * n ** 3)) < 1e-6 for f in frac.values())
+if os.environ.get("CASCADE_CELLS"):
+    cells = int(os.environ["CASCADE_CELLS"])
+else:
+    cells = next((n for n in (*range(16, 21), *range(15, 11, -1)) if whole(n)), 16)
 sites = 2 * cells ** 3
 composition = {el: round(f * sites) for el, f in frac.items()}
 off = {el: f for el, f in frac.items() if abs(f * sites - composition[el]) > 1e-6}

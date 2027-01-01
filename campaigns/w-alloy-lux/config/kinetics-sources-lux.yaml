@@ -5,6 +5,9 @@
 #
 # cascade_sources: engine CascadeSourceSpec (workflows/radiation/source_terms.py). stages/cascades.sh adds it to the
 # cascade config once it is complete, so the cascade report.json carries per-bin yields (cascade_sources).
+# exploratory_continuation: stages/kinetics_sources.sh reads it (HOST_DEFECT_SPECTRUM_ONLY overrides); not an engine block.
+exploratory_continuation:
+  host_defect_spectrum_only: true  # r8 12-30: zero-rate non-host products and light ions, as the trunk ran
 cascade_sources:
   observables: [vacancies, interstitials]
   minimum_bin_realizations: 2      # r8 exploratory 12-30 minimum: 16^3 reached 4 usable runs in some bins; not yield-quality statistics
