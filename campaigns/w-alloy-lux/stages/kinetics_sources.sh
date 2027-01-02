@@ -35,6 +35,9 @@ rc=0
 "${MATSIM_PY}" -I "${STAGE_DIR}/kinetics_inputs.py" check "${CONF}" build_sources --spectrum "${SPEC}" || rc=$?
 [[ ${rc} -eq 0 ]] || exit "${rc}"
 "${MATSIM_PY}" -I "${STAGE_DIR}/kinetics_inputs.py" section "${CONF}" build_sources "${K}/build-sources.json"
+if [[ "${HOST_DEFECT_SPECTRUM_ONLY}" == 1 ]]; then
+  "${MATSIM_PY}" -I "${STAGE_DIR}/kinetics_inputs.py" host-defect-fractions "${K}/build-sources.json" "${SPEC}"
+fi
 # The engine model validates the mappings (unit states, one n_target_atoms) before any cascade exists.
 "${MATSIM_PY}" -c 'import json,sys
 from matsim_agents.workflows.radiation.build_sources import SourceBuildConfig

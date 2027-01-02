@@ -110,6 +110,26 @@ def host_defect_spectrum(path: Path, out: Path) -> int:
     return 0
 
 
+def host_defect_fractions(build: Path, spectrum: Path) -> int:
+    """substitutional_fraction = 0 for exactly the non-host daughters of a host-defect spectrum, whose rates are zero.
+    The engine refuses listed elements that are not daughters of this composition and needs every daughter listed."""
+    cfg = json.loads(build.read_text())
+    data = _load(spectrum)
+    host = set(data["scenario"]["composition"])
+    rates = {}
+    for entry in data["spectra"]:
+        element = entry["species"]["element"]
+        if entry.get("product_kind") == "transmutation_daughter" and element not in host:
+            rates[element] = rates.get(element, 0.0) + sum(entry["rates"])
+    live = sorted(el for el, rate in rates.items() if rate)
+    if live:
+        sys.exit(f"{spectrum.name}: non-host daughters {live} have nonzero rates; this is not a host-defect spectrum")
+    cfg["substitutional_fraction"] = {el: 0.0 for el in sorted(rates)}
+    build.write_text(json.dumps(cfg, indent=2) + "\n")
+    print(f"host-defect fractions: substitutional_fraction 0.0 for {sorted(rates)}")
+    return 0
+
+
 def prepare_network(config: Path, network: Path, manifest: Path, out: Path) -> int:
     cfg = _load(config)
     raw = json.loads(network.read_text())
@@ -234,6 +254,8 @@ def main(argv: list[str]) -> int:
         return section(Path(args[0]), args[1], Path(args[2]))
     if cmd == "merge-sources" and len(args) == 3:
         return merge_sources(*map(Path, args))
+    if cmd == "host-defect-fractions" and len(args) == 2:
+        return host_defect_fractions(Path(args[0]), Path(args[1]))
     if cmd == "host-defects" and len(args) == 2:
         return host_defect_spectrum(*map(Path, args))
     if cmd == "prepare-network" and len(args) == 4:
